@@ -1,0 +1,247 @@
+/* 画面まわりの見た目。HUD は後ろの3Dが見えるように端へ小さく置く。 */
+:root {
+  --team-a: #4aa3ff;
+  --team-b: #ff6b5e;
+  --bg: #0b0f14;
+  --panel: rgba(16, 22, 30, 0.92);
+  --line: rgba(255, 255, 255, 0.14);
+  --text: #e8edf2;
+  --muted: #9aa7b4;
+  --accent: #ffd24a;
+  --danger: #ff5a4d;
+  --ok: #6fe08a;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--text);
+  font-family: "Segoe UI", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", Meiryo, system-ui, sans-serif;
+  font-size: 15px; line-height: 1.5;
+  -webkit-user-select: none; user-select: none;
+}
+
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* #ui 自体はクリックを取らない。パネルとボタンだけが取る */
+#ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+
+/* ---------- 共通: 画面とパネル ---------- */
+.screen {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(6, 9, 13, 0.55); pointer-events: auto; overflow: auto;
+}
+.screen.dim { background: rgba(6, 9, 13, 0.7); }
+
+.panel {
+  width: 100%; max-width: 380px; max-height: 100%; overflow: auto;
+  padding: 22px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.panel.wide { max-width: 640px; }
+.panel h1, .panel h2 { margin: 0; }
+.panel h2 { font-size: 18px; }
+
+.logo { font-size: 52px; letter-spacing: 0.12em; text-align: center; line-height: 1; }
+.sub { margin: 0; text-align: center; color: var(--muted); }
+.conn { margin: 0; text-align: center; color: var(--accent); font-size: 13px; }
+.note { margin: 0; color: var(--muted); font-size: 13px; text-align: center; min-height: 1.5em; }
+.hint { margin: 0; color: var(--muted); font-size: 12px; }
+.label { color: var(--muted); font-size: 12px; letter-spacing: 0.08em; }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field > span { color: var(--muted); font-size: 12px; }
+.field b { color: var(--text); font-weight: 600; margin-left: 6px; }
+
+input[type="text"] {
+  width: 100%; padding: 9px 12px; font: inherit; color: var(--text);
+  background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 8px; outline: none;
+  -webkit-user-select: text; user-select: text;
+}
+input[type="text"]:focus { border-color: var(--team-a); }
+input[type="range"] { width: 100%; accent-color: var(--team-a); }
+
+.btn {
+  padding: 10px 16px; font: inherit; font-weight: 600; color: var(--text); cursor: pointer;
+  background: rgba(255, 255, 255, 0.1); border: 1px solid var(--line); border-radius: 8px;
+  transition: background 0.12s, opacity 0.12s;
+}
+.btn:hover { background: rgba(255, 255, 255, 0.18); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.primary { background: #2f7fd6; border-color: #4aa3ff; }
+.btn.primary:hover { background: #3a8fea; }
+.btn.primary:disabled:hover { background: #2f7fd6; }
+.btn.ghost { background: transparent; color: var(--muted); }
+.btn.ghost:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.btn.small { padding: 6px 12px; font-size: 13px; }
+
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.join-row { display: flex; gap: 8px; }
+.join-row .btn { flex: none; }
+.code-input { text-transform: uppercase; letter-spacing: 0.3em; text-align: center; font-weight: 700; }
+
+.keys {
+  list-style: none; margin: 4px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12px;
+}
+kbd {
+  display: inline-block; padding: 0 5px; margin-right: 2px; font: inherit; font-size: 11px; color: var(--text);
+  background: rgba(255, 255, 255, 0.1); border: 1px solid var(--line); border-radius: 4px;
+}
+
+/* ---------- ロビー ---------- */
+.lobby-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.room-code {
+  font-size: 44px; font-weight: 800; letter-spacing: 0.25em; line-height: 1.1;
+  -webkit-user-select: text; user-select: text;
+}
+
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.team { padding: 10px 12px; background: rgba(0, 0, 0, 0.28); border-radius: 8px; border-top: 3px solid var(--line); min-width: 0; }
+.team h2 { font-size: 14px; margin: 0 0 6px; }
+.team .count { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
+.team.team-a { border-top-color: var(--team-a); }
+.team.team-b { border-top-color: var(--team-b); }
+.team.team-a h2, .team-a { color: var(--team-a); }
+.team.team-b h2, .team-b { color: var(--team-b); }
+
+.members { list-style: none; margin: 0; padding: 0; min-height: 7.6em; color: var(--text); }
+.members li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.members li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.members li.me .name { font-weight: 700; }
+.members li.empty { color: var(--muted); font-size: 13px; }
+.badge { flex: none; padding: 0 6px; font-size: 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.14); color: var(--text); }
+.badge.host { background: rgba(255, 210, 74, 0.2); color: var(--accent); }
+
+.lobby-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.lobby-actions .btn { flex: 1 1 auto; }
+.lobby-actions .btn.ghost { flex: 0 0 auto; }
+
+/* ---------- 試合中の表示 ---------- */
+#hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+
+#hud-vignette {
+  position: absolute; inset: 0; opacity: 0;
+  box-shadow: inset 0 0 140px 50px rgba(255, 30, 20, 0.85);
+}
+
+#hud-top {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: stretch; gap: 10px;
+}
+#hud-top .score {
+  display: flex; align-items: center; gap: 8px; min-width: 86px; padding: 4px 12px;
+  background: rgba(10, 14, 20, 0.6); border-radius: 8px; border-bottom: 3px solid currentColor;
+}
+#hud-top .score.team-a { justify-content: flex-end; }
+#hud-top .score.team-b { justify-content: flex-start; }
+#hud-top .score .num { font-size: 26px; font-weight: 800; line-height: 1.1; color: var(--text); }
+#hud-top .score .tag { font-size: 11px; font-weight: 700; }
+#hud-top .score.mine { background: rgba(255, 255, 255, 0.16); }
+#hud-top .clock { min-width: 84px; padding: 4px 10px; text-align: center; background: rgba(10, 14, 20, 0.6); border-radius: 8px; }
+#hud-top .time { font-size: 20px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+#hud-top .time.low { color: var(--danger); }
+#hud-top .target { font-size: 11px; color: var(--muted); }
+
+.ping { position: absolute; top: 10px; left: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ping.bad { color: var(--accent); }
+.ping.off { color: var(--danger); }
+
+#killfeed {
+  position: absolute; top: 10px; right: 12px; margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 13px;
+}
+#killfeed li {
+  display: flex; align-items: center; gap: 6px; padding: 2px 8px; max-width: 320px;
+  background: rgba(10, 14, 20, 0.6); border-radius: 6px; white-space: nowrap;
+}
+#killfeed li.mine { outline: 1px solid rgba(255, 255, 255, 0.55); }
+#killfeed li.old { opacity: 0.35; transition: opacity 0.6s; }
+#killfeed .name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+#killfeed .arrow { color: var(--muted); }
+#killfeed .hs { color: var(--accent); font-size: 11px; font-weight: 700; }
+
+/* 照準と当たりの印（4本の棒） */
+#crosshair, #hitmarker { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+#crosshair i { position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
+#crosshair i:nth-child(1) { left: -1px; top: -13px; width: 2px; height: 8px; }
+#crosshair i:nth-child(2) { left: -1px; top: 5px; width: 2px; height: 8px; }
+#crosshair i:nth-child(3) { left: -13px; top: -1px; width: 8px; height: 2px; }
+#crosshair i:nth-child(4) { left: 5px; top: -1px; width: 8px; height: 2px; }
+#crosshair.dead { opacity: 0; }
+
+#hitmarker { opacity: 0; color: #fff; }
+#hitmarker.head { color: var(--accent); }
+#hitmarker i { position: absolute; left: -1px; top: -6px; width: 2px; height: 12px; background: currentColor; box-shadow: 0 0 2px #000; }
+#hitmarker i:nth-child(1) { transform: translate(-11px, -11px) rotate(-45deg); }
+#hitmarker i:nth-child(2) { transform: translate(11px, -11px) rotate(45deg); }
+#hitmarker i:nth-child(3) { transform: translate(-11px, 11px) rotate(45deg); }
+#hitmarker i:nth-child(4) { transform: translate(11px, 11px) rotate(-45deg); }
+
+#hud-note {
+  position: absolute; left: 50%; top: 62%; transform: translateX(-50%);
+  font-size: 15px; font-weight: 700; opacity: 0; white-space: nowrap;
+}
+#hud-respawn {
+  position: absolute; left: 50%; top: 34%; transform: translateX(-50%); text-align: center;
+  padding: 10px 22px; background: rgba(10, 14, 20, 0.7); border-radius: 10px;
+}
+#hud-respawn .by { font-size: 13px; color: var(--muted); min-height: 1.5em; }
+#hud-respawn .count { font-size: 20px; font-weight: 700; }
+#hud-respawn .count span { color: var(--accent); font-variant-numeric: tabular-nums; }
+
+.corner { position: absolute; bottom: 14px; padding: 6px 12px; background: rgba(10, 14, 20, 0.55); border-radius: 8px; min-width: 120px; }
+.corner.left { left: 14px; }
+.corner.right { right: 14px; text-align: right; }
+.corner .big { font-size: 30px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.corner .reserve { font-size: 14px; font-weight: 600; color: var(--muted); }
+.corner .bar { margin-top: 4px; width: 150px; height: 6px; background: rgba(255, 255, 255, 0.18); border-radius: 3px; overflow: hidden; }
+#hud-hp-bar { height: 100%; width: 100%; background: var(--ok); transition: width 0.12s; }
+#hud-hp.low #hud-hp-bar { background: var(--danger); }
+#hud-hp.low #hud-hp-num { color: var(--danger); }
+#hud-ammo.empty #hud-ammo-num { color: var(--danger); }
+.reload { font-size: 12px; color: var(--accent); }
+
+/* ---------- 結果 ---------- */
+.result-title { font-size: 40px; text-align: center; letter-spacing: 0.1em; }
+.result-title.win { color: var(--ok); }
+.result-title.lose { color: var(--danger); }
+.result-title.draw { color: var(--accent); }
+.result-score { display: flex; justify-content: center; align-items: baseline; gap: 14px; font-size: 20px; font-weight: 700; }
+.result-score b { font-size: 34px; color: var(--text); }
+.result-score .dash { color: var(--muted); }
+
+.stats { width: 100%; border-collapse: collapse; color: var(--text); font-size: 14px; table-layout: fixed; }
+.stats th { font-size: 12px; font-weight: 600; text-align: right; padding: 2px 4px; width: 3.4em; color: var(--muted); }
+.stats th:first-child { text-align: left; width: auto; color: inherit; font-size: 14px; }
+.stats td { padding: 2px 4px; text-align: right; font-variant-numeric: tabular-nums; }
+.stats td:first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats tr.me td { font-weight: 700; background: rgba(255, 255, 255, 0.08); }
+.team.team-a .stats th:first-child { color: var(--team-a); }
+.team.team-b .stats th:first-child { color: var(--team-b); }
+
+/* ---------- 知らせ ---------- */
+#toast {
+  position: absolute; top: 64px; left: 50%; transform: translateX(-50%); max-width: 90%;
+  padding: 8px 18px; background: rgba(20, 26, 34, 0.95); border: 1px solid var(--line); border-radius: 20px;
+  font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 20;
+}
+#toast.error { border-color: var(--danger); }
+
+/* 低い画面（学校PCの 1366×768 など）でも、はみ出さないように詰める */
+@media (max-height: 800px) {
+  .panel { padding: 16px 20px; gap: 9px; }
+  .logo { font-size: 42px; }
+  .room-code { font-size: 36px; }
+  .members { min-height: 6.4em; }
+  .result-title { font-size: 32px; }
+}
+@media (max-width: 560px) {
+  .teams { grid-template-columns: 1fr; }
+  .members { min-height: 0; }
+}

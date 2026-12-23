@@ -4,9 +4,6 @@ import { BTN, FLAG, SEV, WEAPON_ID } from './constants.js';
 import { collideCircle, groundAt } from './collide.js';
 import { spreadDir } from './rng.js';
 
-const r3 = (v) => Math.round(v * 1000) / 1000;
-const r4 = (v) => Math.round(v * 10000) / 10000;
-
 /** まだ場に出ていないプレイヤーを作る */
 export function createPlayer(cfg, slot) {
   return {
@@ -137,9 +134,12 @@ export function flagsOf(p) {
          (p.dead ? FLAG.DEAD : 0) | (p.reloadEndAt > 0 ? FLAG.RELOADING : 0);
 }
 
-/** → [x, y, z, vx, vy, vz, yaw, pitch, flags, hp, ammo, shotReadyAt, reloadEndAt, pt] */
+/**
+ * → [x, y, z, vx, vy, vz, yaw, pitch, flags, hp, ammo, shotReadyAt, reloadEndAt, pt]
+ * 丸めない。丸めると、着地や段差のきわで予測とサーバーが1ティックだけ食い違うことがある。
+ */
 export function pack(p) {
-  return [r3(p.x), r3(p.y), r3(p.z), r3(p.vx), r3(p.vy), r3(p.vz), r4(p.yaw), r4(p.pitch),
+  return [p.x, p.y, p.z, p.vx, p.vy, p.vz, p.yaw, p.pitch,
           flagsOf(p), p.hp, p.ammo, p.shotReadyAt, p.reloadEndAt, p.pt];
 }
 

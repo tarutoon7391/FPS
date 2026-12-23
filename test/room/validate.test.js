@@ -1,0 +1,63 @@
+// 届いた値の確認と、回数の上限（docs/02_仕様書.md §1.1・§3.1・§3.3）
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import cfg from '../../shared/config.js';
+import * as v from '../../server/util/validate.js';
+import { createRateLimiter } from '../../server/util/rateLimit.js';
+
+test('名前: 12文字まで、制御文字と < > を取る、空なら「名無し」', () => {
+  assert.equal(v.name('  たると  ', cfg), 'たると');
+  assert.equal(v.name('<b>x</b>\u0000\n', cfg), 'bx/b');
+  assert.equal(v.name('あ'.repeat(20), cfg), 'あ'.repeat(12));
+  assert.equal(v.name('😀'.repeat(20), cfg), '😀'.repeat(12));
+  assert.equal(v.name('   ', cfg), '名無し');
+  assert.equal(v.name(undefined, cfg), '名無し');
+  assert.equal(v.name(123, cfg), null);
+  assert.deepEqual(v.createPayload({ name: 'a' }, cfg), { name: 'a' });
+  assert.equal(v.createPayload(null, cfg), null);
+  assert.equal(v.createPayload('x', cfg), null);
+});
+
+test('ルームコードとチーム', () => {
+  assert.equal(v.code(' abcd ', cfg), 'ABCD');
+  assert.equal(v.code('ABC', cfg), null);
+  assert.equal(v.code('ABC0', cfg), null, '0 は使わない文字');
+  assert.equal(v.code(1234, cfg), null);
+  assert.deepEqual(v.joinPayload({ code: 'wxyz', name: 'n' }, cfg), { code: 'WXYZ', name: 'n' });
+  assert.equal(v.joinPayload({ name: 'n' }, cfg), null);
+  assert.deepEqual(v.teamPayload({ team: 'B' }), { team: 'B' });
+  assert.equal(v.teamPayload({ team: 'C' }), null);
+  assert.deepEqual(v.pingPayload({ c: 12.5 }), { c: 12.5 });
+  assert.equal(v.pingPayload({ c: 'x' }), null);
+});
+
+test('入力: 型と範囲を確かめ、pitch は切る', () => {
+  const ok = [1, 127, -127, 3.1, 0.2, 31, 100.5];
+  assert.deepEqual(v.input(ok, cfg), ok);
+  assert.deepEqual(v.input([1, 0, 0, 0, 9, 0, 0], cfg), [1, 0, 0, 0, cfg.player.pitchLimit, 0, 0]);
+  assert.deepEqual(v.input([1, 0, 0, 0, -9, 0, 0], cfg)[4], -cfg.player.pitchLimit);
+  const bad = [
+    [0, 0, 0, 0, 0, 0, 0], [1.5, 0, 0, 0, 0, 0, 0], [1, 128, 0, 0, 0, 0, 0], [1, 0, 0.5, 0, 0, 0, 0],
+    [1, 0, 0, 1001, 0, 0, 0], [1, 0, 0, NaN, 0, 0, 0], [1, 0, 0, 0, Infinity, 0, 0], [1, 0, 0, 0, 0, 32, 0],
+    [1, 0, 0, 0, 0, -1, 0], [1, 0, 0, 0, 0, 0, NaN], [1, 0, 0, 0, 0, 0, '5'], [1, 0, 0, 0, 0, 0], 'x', null,
+  ];
+  for (const b of bad) assert.equal(v.input(b, cfg), null, JSON.stringify(b));
+  assert.equal(v.inputs({ i: [ok, ok] }, cfg).length, 2);
+  assert.equal(v.inputs({ i: [] }, cfg), null);
+  assert.equal(v.inputs({ i: new Array(cfg.net.maxInputsPerMessage + 1).fill(ok) }, cfg), null);
+  assert.equal(v.inputs({ i: [ok, bad[0]] }, cfg), null, '1つでもおかしければ全部捨てる');
+  assert.equal(v.inputs([ok], cfg), null);
+  assert.equal(v.inputs(undefined, cfg), null);
+});
+
+test('回数の上限: 1秒に max まで。次の1秒でまた通る', () => {
+  let t = 0;
+  const lim = createRateLimiter({ max: 3, now: () => t });
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => lim.allow('a')), [true, true, true, false, false]);
+  assert.equal(lim.allow('b'), true, '人ごとに数える');
+  assert.equal(lim.shouldWarn('a'), true);
+  assert.equal(lim.shouldWarn('a'), false, '知らせるのは窓ごとに1回');
+  t = 1000;
+  assert.equal(lim.allow('a'), true);
+  assert.equal(lim.shouldWarn('a'), true);
+});

@@ -1,0 +1,90 @@
+// ブラウザから届いた値の、型と範囲の確認（docs/02_仕様書.md §3.1・§3.3）。
+// どれも「使える形に直したもの」か、だめなら null を返す。
+import { TEAM } from '../../shared/constants.js';
+
+const YAW_LIMIT = 1000;       // 向きの受け取り範囲（ブラウザは ±π に収めて送る）
+const BUTTONS_MAX = 31;       // BTN の和の最大
+const MOVE_MAX = 127;
+const SEQ_MAX = 2 ** 31;
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isInt = (v) => Number.isInteger(v);
+
+/** 名前: 制御文字と < > を取り、前後の空白を取り、長さを切る。空なら「名無し」。文字列でなければ null */
+export function name(raw, cfg) {
+  if (raw === undefined || raw === null) return '名無し';
+  if (typeof raw !== 'string') return null;
+  // eslint-disable-next-line no-control-regex
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f-\u009f<>]/g, '').trim();
+  const cut = [...cleaned].slice(0, cfg.room.nameMaxLength).join('').trim();
+  return cut || '名無し';
+}
+
+/** ルームコード: 大文字にして、文字と長さを確かめる */
+export function code(raw, cfg) {
+  if (typeof raw !== 'string') return null;
+  const c = raw.trim().toUpperCase();
+  if (c.length !== cfg.room.codeLength) return null;
+  for (const ch of c) if (!cfg.room.codeChars.includes(ch)) return null;
+  return c;
+}
+
+export function team(raw) {
+  return raw === TEAM.A || raw === TEAM.B ? raw : null;
+}
+
+/** `room:create` の中身 → { name } */
+export function createPayload(p, cfg) {
+  if (!isObj(p)) return null;
+  const n = name(p.name, cfg);
+  return n === null ? null : { name: n };
+}
+
+/** `room:join` の中身 → { code, name } */
+export function joinPayload(p, cfg) {
+  if (!isObj(p)) return null;
+  const c = code(p.code, cfg), n = name(p.name, cfg);
+  return c === null || n === null ? null : { code: c, name: n };
+}
+
+/** `room:team` の中身 → { team } */
+export function teamPayload(p) {
+  if (!isObj(p)) return null;
+  const t = team(p.team);
+  return t === null ? null : { team: t };
+}
+
+/** `net:ping` の中身 → { c } */
+export function pingPayload(p) {
+  if (!isObj(p) || typeof p.c !== 'number' || !Number.isFinite(p.c)) return null;
+  return { c: p.c };
+}
+
+/** Input 1個: [seq, mx, mz, yaw, pitch, buttons, viewTick] */
+export function input(a, cfg) {
+  if (!Array.isArray(a) || a.length !== 7) return null;
+  const [seq, mx, mz, yaw, pitch, buttons, viewTick] = a;
+  if (!isInt(seq) || seq < 1 || seq > SEQ_MAX) return null;
+  if (!isInt(mx) || mx < -MOVE_MAX || mx > MOVE_MAX) return null;
+  if (!isInt(mz) || mz < -MOVE_MAX || mz > MOVE_MAX) return null;
+  if (typeof yaw !== 'number' || !Number.isFinite(yaw) || Math.abs(yaw) > YAW_LIMIT) return null;
+  if (typeof pitch !== 'number' || !Number.isFinite(pitch)) return null;
+  if (!isInt(buttons) || buttons < 0 || buttons > BUTTONS_MAX) return null;
+  if (typeof viewTick !== 'number' || !Number.isFinite(viewTick)) return null;
+  const lim = cfg.player.pitchLimit;
+  const pc = pitch < -lim ? -lim : pitch > lim ? lim : pitch;
+  return [seq, mx, mz, yaw, pc, buttons, viewTick];
+}
+
+/** `game:input` の中身 → Input の配列（1回に maxInputsPerMessage 個まで） */
+export function inputs(p, cfg) {
+  if (!isObj(p) || !Array.isArray(p.i)) return null;
+  if (p.i.length < 1 || p.i.length > cfg.net.maxInputsPerMessage) return null;
+  const out = [];
+  for (const a of p.i) {
+    const v = input(a, cfg);
+    if (v === null) return null;
+    out.push(v);
+  }
+  return out;
+}

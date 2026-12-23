@@ -120,15 +120,15 @@ test('倒れている間は pt が進むだけ。HP は step の中で変わら�
   assert.deepEqual(p, { ...before, pt: before.pt + 1 });
 });
 
-test('pack → unpack で元に戻る（丸めの範囲で）', () => {
+test('pack → unpack でぴったり元に戻る', () => {
   const p = fresh(arena1, arena1.spawns.B[1]);
   run(p, arena1, 137, (i) => inp(i, { mx: 0.3, mz: 1, yaw: 1.2 + i * 0.01, pitch: -0.2, buttons: i % 40 === 0 ? BTN.JUMP : BTN.FIRE }));
-  const q = unpack(pack(p), createPlayer(cfg, p.slot));
-  for (const key of Object.keys(p)) {
-    if (typeof p[key] === 'number') assert.ok(Math.abs(p[key] - q[key]) <= 0.0005 + 1e-12, `${key}: ${p[key]} / ${q[key]}`);
-    else assert.equal(q[key], p[key], key);
-  }
-  assert.deepEqual(pack(q), pack(p));
+  const q = unpack(JSON.parse(JSON.stringify(pack(p))), createPlayer(cfg, p.slot));   // 通信と同じく JSON を通す
+  assert.deepEqual(q, p);
+  // 戻した状態から同じ入力で進めても、同じ結果になる
+  run(p, arena1, 60, (i) => inp(200 + i, { mz: 1, yaw: 0.5 }));
+  run(q, arena1, 60, (i) => inp(200 + i, { mz: 1, yaw: 0.5 }));
+  assert.deepEqual(q, p);
 });
 
 test('arena1 は点対称で、スポーン点は各5つ。相手のスポーンは直接見えない', async () => {
