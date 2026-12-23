@@ -1,0 +1,25 @@
+{
+  "name": "fps",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PCブラウザで遊ぶ多対多（最大5対5）のチーム対戦FPS",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test",
+    "bot": "node tools/bot.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "three": "^0.171.0"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}
