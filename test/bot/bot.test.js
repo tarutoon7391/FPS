@@ -100,6 +100,29 @@ test('CPU は相手のスポーンのまわりへは歩いて入らない（出�
   assert.ok(out.length > 5);
 });
 
+test('CPU は撃ち合いの横歩きでも、相手のスポーンのまわりへ入らない（2対2を90秒）', () => {
+  const { rooms, cfg } = roomSetup({ match: { killTarget: 999, timeLimitSec: 120, respawnSec: 3 } });
+  rooms.create('h', 'ホスト');
+  rooms.setConfig('h', { teamSize: 2, fillBots: true });
+  rooms.start('h');
+  const room = rooms.roomOf('h'), m = room.match;
+  let inside = 0, alive = 0;
+  for (let i = 0; i < 60 * 90; i++) {
+    room.game.pushInputs(0, [[i + 1, 0, 0, 0, 0, 0, room.game.tick]]);   // 人は立っているだけ
+    rooms.tickAll();
+    for (const mem of room.members.values()) {
+      if (!mem.bot) continue;
+      const p = room.game.getPlayer(mem.slot);
+      if (!p || p.dead) continue;
+      alive += 1;
+      if (m.zones[mem.team === TEAM.A ? TEAM.B : TEAM.A][m.nav.cellOf(p.x, p.z)]) inside += 1;
+    }
+  }
+  assert.ok(alive > 60 * 90 * 2, 'CPU は動いている');
+  // 押し合いで一瞬はみ出すぶんだけは許す（直す前は 200 ティックを超えていた）
+  assert.ok(inside <= 20, `相手のスポーンのまわりにいたティック ${inside}（${cfg.bot.spawnAvoidRadius} m）`);
+});
+
 test('部屋の設定: 1チームの人数と CPU で埋めるかは、ホストがロビーで変える', () => {
   const { rooms, io } = roomSetup();
   const r = rooms.create('h', 'ホスト');

@@ -31,6 +31,7 @@ export default {
          sprint: false,               // 相手を探すときに走るか
          engageRange: 60, keepNear: 6, keepFar: 22,   // 見つけられる距離と、保ちたい間合い（m）
          spawnAvoidRadius: 7,         // 相手のスポーン点からこの距離（m）より中へは歩いて入らない（出待ちを減らす）
+         spawnAvoidLook: 0.7,         // その手前で止まるために、進む向きのこの距離（m）先を見る
          repathTicks: 30, losTicks: 4, stuckTicks: 45, stuckDistance: 0.4 },
   weapons: {
     rifle: { name: 'ライフル', damage: 20, headMul: 2, cooldownTicks: 7, mag: 28,

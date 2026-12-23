@@ -166,6 +166,19 @@ export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
         if (st.wantJump && me.onGround) { buttons |= BTN.JUMP; st.wantJump = false; }
       }
 
+      // 相手のスポーンのまわりへは、撃ち合いの横歩きや引っかかり直しでも入らない（道さがしだけでは、ここがすり抜ける）
+      if (avoid && !avoid[nav.cellOf(me.x, me.z)]) {
+        const len = Math.hypot(moveX, moveZ);
+        if (len > 0.01) {
+          const sx = (moveX / len) * bc.spawnAvoidLook, sz = (moveZ / len) * bc.spawnAvoidLook;
+          if (avoid[nav.cellOf(me.x + sx, me.z + sz)]) {
+            if (!avoid[nav.cellOf(me.x + sx, me.z)]) moveZ = 0;
+            else if (!avoid[nav.cellOf(me.x, me.z + sz)]) moveX = 0;
+            else { moveX = 0; moveZ = 0; }
+          }
+        }
+      }
+
       // 向きは、決まった速さでしか回せない
       st.yaw = wrap(st.yaw + clamp(wrap(wantYaw - st.yaw), -turnPerTick, turnPerTick));
       st.pitch = clamp(st.pitch + clamp(wantPitch - st.pitch, -turnPerTick, turnPerTick), -pc.pitchLimit, pc.pitchLimit);
