@@ -84,17 +84,18 @@ test('入力が止まっても無敵にならない: 空の入力で進み、撃
   send(0, { ...aim, buttons: BTN.FIRE, viewTick: game.tick }); game.step();
   const hit = game.drainEvents().find((e) => e.k === GEV.HIT);
   assert.ok(hit && hit.to === 1, '止まっている人に当たる');
-  // あとから遅れてまとめて届いても、実時間より多くは進めない
+  // あとから遅れてまとめて届いたら、新しい8個だけ残してすぐ追いつく（待ち行列をためたままにしない）
   const before = game.getPlayer(1).pt;
   const late = [];
   for (let s = 2; s <= 13; s++) late.push(wire(s, { mz: 127 }));
   game.pushInputs(1, late);
   run(1, () => send(0));
-  assert.equal(game.getPlayer(1).pt, before + 1, '1ティックに1個だけ');
-  run(3, () => send(0));
-  assert.equal(game.getPlayer(1).pt, before + 4);
-  assert.ok(game.getPlayer(1).pt <= game.tick);
-  assert.equal(game.idleTicks(1) <= 4, true);
+  assert.equal(game.getPlayer(1).pt, before + cfg.net.inputQueueKeep, '残した8個をまとめて処理する');
+  assert.equal(game.snapshotFor(1).a, 13);
+  // そのあとは1ティックに1個。実時間より先へ進めるのは、持ち点の上限（10ステップ）まで
+  for (let i = 0; i < 30; i++) { send(0); game.pushInputs(1, [wire(14 + i * 2, { mz: 127 }), wire(15 + i * 2, { mz: 127 })]); game.step(); }
+  assert.ok(game.getPlayer(1).pt <= game.tick + cfg.net.inputBurstMax, `pt=${game.getPlayer(1).pt} tick=${game.tick}`);
+  assert.ok(game.getPlayer(1).pt <= before + cfg.net.inputQueueKeep + 30 + 2, '倍の速さで送っても、1ティックに1個ぶんしか進まない');
 });
 
 test('倒れている間も入力は同じように消費する', () => {

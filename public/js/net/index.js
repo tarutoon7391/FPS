@@ -88,13 +88,14 @@ function onMatchStart(d) {
     timeLeftSec: d.timeLimitTicks / cfg.net.tickRate,
   };
   state.result = null;
-  setScreen('game');
+  // ゲーム画面へは、最初の状態が届いてから切りかえる（届く前は自分の位置が分からない）
 }
 
 function onSnap(s) {
   if (!game || !s || !Array.isArray(s.me) || !Array.isArray(s.o)) return;
   clock.onSnapshot(s.t, performance.now());
   game.predictor.onSnapshot(s.a, s.me);
+  if (state.screen !== 'game' && state.screen !== 'result') setScreen('game');
   const present = new Set();
   for (const row of s.o) { present.add(row[0]); interp.push(s.t, row); }
   interp.prune(present);
@@ -158,7 +159,7 @@ export function init() {
 }
 
 export function update(dt) {
-  if (!game || state.screen !== 'game') { acc = 0; return; }
+  if (!game || state.screen === 'result') { acc = 0; return; }
   const pred = game.predictor;
   const now = performance.now();
   const est = clock.now(now);
