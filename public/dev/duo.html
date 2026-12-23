@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>FPS 確認用（2画面）</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; }
+    .row { display: flex; height: 100%; }
+    iframe { flex: 1; border: 0; border-right: 2px solid #333; min-width: 0; }
+  </style>
+</head>
+<body>
+  <!-- 確認用: 同じページを2つ並べて、1人で2人ぶん動かす。クリックした側にキー入力が入る -->
+  <div class="row">
+    <iframe id="left" title="left"></iframe>
+    <iframe id="right" title="right"></iframe>
+  </div>
+  <script>
+    // このページの ? 以降を、そのまま両方へ渡す（例: /dev/duo.html?nolock&debug）
+    const q = location.search || '?nolock&debug';
+    document.getElementById('left').src = '/' + q;
+    document.getElementById('right').src = '/' + q;
+  </script>
+</body>
+</html>
