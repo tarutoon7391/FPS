@@ -5,7 +5,7 @@ import { SEV, WEAPON_ID } from '../../../shared/constants.js';
 import { raycastWorld } from '../../../shared/collide.js';
 import { getMap, DEFAULT_MAP_ID } from '../../../shared/maps/index.js';
 import { state, bus } from '../state.js';
-import { gfx, initScene, FOV_BASE } from './scene.js';
+import { gfx, initScene, initSvgFallback, SVG_WANTED, FOV_BASE } from './scene.js';
 import { input, initInput } from './input.js';
 import { buildMapMesh } from './mapMesh.js';
 import { initAvatars, updateAvatars, flashAvatar } from './avatars.js';
@@ -204,11 +204,7 @@ function onScreen() {
   camValid = false; stepOff = 0; dip = 0; dipV = 0; adsF = 0; sprintF = 0; wasDead = true; stepDist = 0;
 }
 
-export function init() {
-  initInput();
-  initAudio();
-  initScene();
-  if (!gfx.ok) return;
+function initWorld() {
   initAvatars(gfx);
   initViewmodel(gfx);
   initFx(gfx);
@@ -222,6 +218,19 @@ export function init() {
   bus.on('spawn', (e) => {
     if (e && e.slot === mySlot()) { camValid = false; vmReset(); }
   });
+}
+
+export function init() {
+  initInput();
+  initAudio();
+  initScene();
+  if (gfx.ok) { initWorld(); return; }
+  // WebGL が使えない: 確認用の ?svg なら簡易描画、そうでなければ画面に知らせる
+  if (SVG_WANTED) {
+    initSvgFallback().then((ok) => { if (ok) initWorld(); });
+  } else {
+    setTimeout(() => bus.emit('error', { code: 'NO_WEBGL', msg: 'このブラウザでは3Dを描けない（WebGL が使えない）' }), 500);
+  }
 }
 
 export function render(dt) {

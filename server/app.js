@@ -25,6 +25,8 @@ export function createGameServer({ cfg = defaultCfg, map } = {}) {
   app.use(express.static(path.join(ROOT, 'public')));
   app.use('/shared', express.static(path.join(ROOT, 'shared')));
   app.use('/vendor/three', express.static(path.join(ROOT, 'node_modules', 'three', 'build')));
+  // 確認用の簡易描画（?svg）が使う。ふだんは読まれない
+  app.use('/vendor/three-addons', express.static(path.join(ROOT, 'node_modules', 'three', 'examples', 'jsm')));
 
   const httpServer = createServer(app);
   const io = new Server(httpServer);   // WebSocket とポーリングの両方（既定）

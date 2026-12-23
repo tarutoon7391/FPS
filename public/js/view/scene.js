@@ -35,11 +35,11 @@ export function initScene() {
 
   try {
     gfx.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    gfx.renderer.autoClear = false;     // 世界 → 深度だけ消す → 銃、の順に自分で描く
   } catch (e) {
     console.error('WebGL を始められなかった', e);
-    return;
+    gfx.renderer = null;
   }
-  gfx.renderer.autoClear = false;     // 世界 → 深度だけ消す → 銃、の順に自分で描く
 
   gfx.scene = new THREE.Scene();
   gfx.scene.background = new THREE.Color(SKY_COLOR);
@@ -59,7 +59,39 @@ export function initScene() {
   vmSun.position.set(-1, 2, 1.5);
   gfx.vmScene.add(vmSun);
 
+  if (!gfx.renderer) return;
   gfx.ok = true;
   resize();
   window.addEventListener('resize', resize);
+}
+
+/** URL に ?svg があるか（WebGL が使えない環境で、形と向きだけ確かめるための簡易描画） */
+export const SVG_WANTED = typeof location !== 'undefined' && /[?&]svg\b/.test(location.search);
+
+/**
+ * 確認用: WebGL の代わりに、three の SVGRenderer で描く。色と光は本物と違い、とても遅い。
+ * initScene() が WebGL を作れなかったあとに呼ぶ。できたら true
+ */
+export async function initSvgFallback() {
+  if (gfx.ok || !gfx.scene) return false;
+  try {
+    const { SVGRenderer } = await import('/vendor/three-addons/renderers/SVGRenderer.js');
+    const r = new SVGRenderer();
+    r.autoClear = false;
+    r.clearDepth = () => {};
+    r.setQuality('low');
+    Object.assign(r.domElement.style, { position: 'fixed', left: '0', top: '0', width: '100%', height: '100%', display: 'block' });
+    gfx.canvas.parentNode.insertBefore(r.domElement, gfx.canvas);
+    gfx.canvas.style.display = 'none';
+    gfx.scene.fog = null;
+    gfx.renderer = r;
+    gfx.svg = true;
+    gfx.ok = true;
+    resize();
+    window.addEventListener('resize', resize);
+    return true;
+  } catch (e) {
+    console.error('SVG での簡易描画も始められなかった', e);
+    return false;
+  }
 }
