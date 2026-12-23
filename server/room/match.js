@@ -2,8 +2,10 @@
 // 戦闘そのもの（移動・当たり）は game 側。ここは game の関数（§5.1）だけを使う。
 import { EV, ERR, FLAG, GEV, PHASE, TEAM } from '../../shared/constants.js';
 import { sendError } from '../io.js';
-import { otherTeam } from './teams.js';
+import { otherTeam, countTeams } from './teams.js';
 import { pickSpawn } from './spawn.js';
+import { buildNav } from '../bot/nav.js';
+import { createBot } from '../bot/ai.js';
 
 const teamIndex = (team) => (team === TEAM.A ? 0 : 1);
 const spawnEvent = (slot, x, y, z, yaw) => ({ k: GEV.SPAWN, slot, p: [x, y, z], yaw });
@@ -21,6 +23,8 @@ export function startMatch(room, deps) {
     spawnSeq: { [TEAM.A]: 0, [TEAM.B]: 0 },
     timeLimitTicks: cfg.match.timeLimitSec * cfg.net.tickRate,
     ended: false,
+    brains: new Map(),                        // CPU の頭。member.id → bot（server/bot/ai.js）
+    nav: null,                                // CPU の道さがし（CPU が出るときに作る）
   };
   room.match = m;
   room.score = m.score;
@@ -29,6 +33,73 @@ export function startMatch(room, deps) {
   for (const mem of room.sortedMembers()) {
     deploy(room, mem, false);
     io.to(mem.id).emit(EV.MATCH_START, startPayload(room, mem, deps));
+  }
+  fillWithBots(room, deps, false);
+}
+
+/**
+ * 空きを CPU で埋める（部屋の fillBots が入のときだけ）。どちらのチームも teamSize 人になるまで足す。
+ * awayFromEnemies: 試合の途中で足すときは、敵から遠いスポーン点に出す
+ */
+export function fillWithBots(room, deps, awayFromEnemies) {
+  const { cfg } = deps;
+  const m = room.match;
+  if (!room.fillBots || !m || !room.game) return 0;
+  if (!m.nav) m.nav = buildNav(m.map, cfg);
+  let added = 0;
+  for (const team of [TEAM.A, TEAM.B]) {
+    for (;;) {
+      if (countTeams(room.members.values(), false)[team] >= room.teamSize) break;
+      const slot = room.freeSlot(cfg.room.maxMembers);
+      if (slot < 0) break;
+      const n = ++room.botSeq;
+      const mem = { id: `bot:${n}`, slot, name: `${cfg.bot.namePrefix}${n}`, team, order: Infinity, bot: true };
+      room.members.set(mem.id, mem);
+      m.brains.set(mem.id, createBot({ cfg, map: m.map, nav: m.nav, slot, seed: n }));
+      deploy(room, mem, awayFromEnemies);
+      added += 1;
+    }
+  }
+  return added;
+}
+
+/** 人が team に入れるように、そのチームがいっぱいなら CPU を1体外す（倒れている CPU を先に選ぶ） */
+export function makeRoomForHuman(room, team) {
+  const m = room.match;
+  if (!m || !room.game) return;
+  if (countTeams(room.members.values(), false)[team] < room.teamSize) return;
+  let pick = null;
+  for (const mem of room.members.values()) {
+    if (!mem.bot || mem.team !== team) continue;
+    const p = room.game.getPlayer(mem.slot);
+    if (!pick || (p && p.dead)) pick = mem;
+    if (p && p.dead) break;
+  }
+  if (pick) removeBot(room, pick);
+}
+
+function removeBot(room, mem) {
+  const m = room.match;
+  if (room.game) room.game.removePlayer(mem.slot);
+  if (m) { m.respawns = m.respawns.filter((r) => r.id !== mem.id); m.brains.delete(mem.id); }
+  room.members.delete(mem.id);
+}
+
+// CPU の入力を作って、人の入力と同じ道で入れる
+function driveBots(room) {
+  const m = room.match, game = room.game;
+  if (m.brains.size === 0) return;
+  // チームごとの、いま場にいる人たち
+  const byTeam = { [TEAM.A]: [], [TEAM.B]: [] };
+  for (const mem of room.members.values()) {
+    const p = game.getPlayer(mem.slot);
+    if (p) byTeam[mem.team].push({ slot: mem.slot, x: p.x, y: p.y, z: p.z, dead: p.dead });
+  }
+  for (const [id, brain] of m.brains) {
+    const mem = room.members.get(id);
+    const p = mem ? game.getPlayer(mem.slot) : null;
+    if (!p) continue;
+    game.pushInputs(mem.slot, [brain.think(game.tick, p, byTeam[otherTeam(mem.team)])]);
   }
 }
 
@@ -45,7 +116,9 @@ function deploy(room, mem, awayFromEnemies) {
   const enemies = awayFromEnemies ? room.game.alivePositions(otherTeam(mem.team)) : [];
   const pt = pickSpawn(m.map, mem.team, enemies, m.spawnSeq[mem.team]++);
   room.game.addPlayer(mem.slot, mem.team, pt);
-  m.stats.set(mem.id, { slot: mem.slot, name: mem.name, team: mem.team, kills: 0, deaths: 0 });
+  m.stats.set(mem.id, mem.bot
+    ? { slot: mem.slot, name: mem.name, team: mem.team, kills: 0, deaths: 0, bot: true }
+    : { slot: mem.slot, name: mem.name, team: mem.team, kills: 0, deaths: 0 });
   m.out.push(spawnEvent(mem.slot, pt.x, 0, pt.z, pt.yaw));
 }
 
@@ -93,6 +166,7 @@ function onKill(room, { by, to, head }, { cfg }) {
 export function tickMatch(room, deps, kick) {
   const { cfg } = deps;
   const m = room.match, game = room.game;
+  driveBots(room);
   game.step();
   // 出来事は起きた順に: shot・hit → kill
   const evs = game.drainEvents();
@@ -116,10 +190,10 @@ export function tickMatch(room, deps, kick) {
 
   // 入力が長く無い人を外す
   const idleLimit = cfg.net.idleKickSec * cfg.net.tickRate;
-  for (const mem of [...room.members.values()]) {
+  for (const mem of room.humans()) {
     if (game.idleTicks(mem.slot) >= idleLimit) kick(mem);
   }
-  if (room.members.size === 0) return false;   // 部屋ごと消えた
+  if (room.humanCount() === 0) return false;   // 部屋ごと消えた
 
   // 勝敗
   const target = cfg.match.killTarget;
@@ -137,12 +211,14 @@ function endMatch(room, deps) {
   const [a, b] = m.score;
   const winner = a > b ? TEAM.A : b > a ? TEAM.B : 'draw';
   const stats = [...m.stats.values()].map((s) => ({ ...s }));
+  // CPU は試合のあいだだけ居る
+  for (const mem of [...room.members.values()]) if (mem.bot) room.members.delete(mem.id);
   room.phase = PHASE.RESULT;
   room.game = null;
   room.match = null;
   room.resultTicksLeft = cfg.room.resultSec * cfg.net.tickRate;
   const payload = { winner, score: [a, b], stats };
-  for (const mem of room.members.values()) io.to(mem.id).emit(EV.MATCH_END, payload);
+  for (const mem of room.humans()) io.to(mem.id).emit(EV.MATCH_END, payload);
 }
 
 /** `game:ev` と `game:snap` を配る（送信のタイミングで呼ぶ） */
@@ -152,7 +228,7 @@ export function sendMatch(room, { io }) {
   const events = m.out;
   m.out = [];
   const r = Math.max(0, m.timeLimitTicks - game.tick);
-  for (const mem of room.members.values()) {
+  for (const mem of room.humans()) {
     const snap = game.snapshotFor(mem.slot);
     if (!snap) continue;
     if (events.length) {

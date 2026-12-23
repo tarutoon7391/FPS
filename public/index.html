@@ -68,6 +68,17 @@
           </div>
         </div>
 
+        <div class="lobby-config">
+          <label for="lobby-size">1チームの人数
+            <select id="lobby-size">
+              <option value="1">1人</option><option value="2">2人</option><option value="3">3人</option>
+              <option value="4">4人</option><option value="5">5人</option>
+            </select>
+          </label>
+          <label class="check" for="lobby-bots"><input id="lobby-bots" type="checkbox"> 空きを CPU で埋める</label>
+          <span id="lobby-config-note" class="config-note"></span>
+        </div>
+
         <p id="lobby-note" class="note"></p>
 
         <div class="lobby-actions">

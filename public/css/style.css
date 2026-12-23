@@ -118,6 +118,16 @@ kbd {
 .badge { flex: none; padding: 0 6px; font-size: 11px; border-radius: 10px; background: rgba(255, 255, 255, 0.14); color: var(--text); }
 .badge.host { background: rgba(255, 210, 74, 0.2); color: var(--accent); }
 
+.lobby-config { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; font-size: 13px; color: var(--text); }
+.lobby-config label { display: inline-flex; align-items: center; gap: 6px; }
+.lobby-config select {
+  padding: 4px 8px; font: inherit; color: var(--text); background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line); border-radius: 6px;
+}
+.lobby-config input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--team-a); }
+.lobby-config select:disabled, .lobby-config input:disabled { opacity: 0.6; }
+.lobby-config .config-note { color: var(--muted); font-size: 12px; }
+.badge.cpu { background: rgba(255, 255, 255, 0.08); color: var(--muted); }
 .lobby-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .lobby-actions .btn { flex: 1 1 auto; }
 .lobby-actions .btn.ghost { flex: 0 0 auto; }

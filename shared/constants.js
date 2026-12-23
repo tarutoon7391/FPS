@@ -3,7 +3,7 @@
 export const EV = {
   // ブラウザ → サーバー
   ROOM_CREATE: 'room:create', ROOM_JOIN: 'room:join', ROOM_LEAVE: 'room:leave',
-  ROOM_TEAM: 'room:team', ROOM_START: 'room:start',
+  ROOM_TEAM: 'room:team', ROOM_START: 'room:start', ROOM_CONFIG: 'room:config',
   GAME_INPUT: 'game:input', NET_PING: 'net:ping',
   // サーバー → ブラウザ
   ROOM_STATE: 'room:state', MATCH_START: 'match:start', MATCH_END: 'match:end',

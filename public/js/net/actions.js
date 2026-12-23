@@ -41,6 +41,13 @@ export function installActions(socket, hooks) {
     const res = await request(socket, EV.ROOM_TEAM, { team });
     return { ok: !!res.ok, code: res.code };
   };
+  actions.setConfig = async (patch) => {
+    const data = {};
+    if (patch && patch.teamSize !== undefined) data.teamSize = Number(patch.teamSize);
+    if (patch && patch.fillBots !== undefined) data.fillBots = !!patch.fillBots;
+    const res = await request(socket, EV.ROOM_CONFIG, data);
+    return { ok: !!res.ok, code: res.code };
+  };
   actions.startMatch = async () => {
     const res = await request(socket, EV.ROOM_START);
     return { ok: !!res.ok, code: res.code };

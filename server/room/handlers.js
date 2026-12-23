@@ -39,6 +39,12 @@ export function register(socket, ctx) {
     ack(rooms.setTeam(socket.id, v.team));
   });
 
+  on(EV.ROOM_CONFIG, (payload, ack) => {
+    const v = validate.configPayload(payload, cfg);
+    if (!v) return bad(ack);
+    ack(rooms.setConfig(socket.id, v));
+  });
+
   on(EV.ROOM_START, (_payload, ack) => { ack(rooms.start(socket.id)); });
 
   on(EV.NET_PING, (payload, ack) => {

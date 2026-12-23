@@ -22,6 +22,7 @@
  * @property {() => Object[]} drainEvents                    出来事（shot・hit）。呼ぶと空になる
  * @property {(team: string) => { x: number, z: number }[]} alivePositions
  * @property {(slot: number) => number} idleTicks            入力が届いていないティック数
+ * @property {(slot: number) => (Object | null)} getPlayer   その slot の Player。CPU（server/bot/）が相手と自分の位置を読むのに使う
  *
  * @typedef {Object} Room  game 側のハンドラが読むのはこの3つだけ
  * @property {string} phase                                  PHASE

@@ -54,6 +54,21 @@ export function teamPayload(p) {
   return t === null ? null : { team: t };
 }
 
+/** `room:config` の中身 → { teamSize?, fillBots? }（どちらか片方だけでもよい） */
+export function configPayload(p, cfg) {
+  if (!isObj(p)) return null;
+  const out = {};
+  if (p.teamSize !== undefined) {
+    if (!isInt(p.teamSize) || p.teamSize < 1 || p.teamSize > cfg.room.teamMax) return null;
+    out.teamSize = p.teamSize;
+  }
+  if (p.fillBots !== undefined) {
+    if (typeof p.fillBots !== 'boolean') return null;
+    out.fillBots = p.fillBots;
+  }
+  return out.teamSize === undefined && out.fillBots === undefined ? null : out;
+}
+
 /** `net:ping` の中身 → { c } */
 export function pingPayload(p) {
   if (!isObj(p) || typeof p.c !== 'number' || !Number.isFinite(p.c)) return null;

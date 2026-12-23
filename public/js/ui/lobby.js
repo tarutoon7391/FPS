@@ -6,7 +6,7 @@ import { $, setText, setHidden, setDisabled, clear, el } from './dom.js';
 import { actionErrorText } from './messages.js';
 import * as toast from './toast.js';
 
-let codeEl, copyBtn, listA, listB, countA, countB, noteEl, teamBtn, startBtn, leaveBtn;
+let codeEl, copyBtn, listA, listB, countA, countB, noteEl, teamBtn, startBtn, leaveBtn, sizeSel, botsChk, configNote;
 let lastSig = '';
 let busy = false;
 
@@ -50,18 +50,29 @@ async function copyInvite() {
   toast.show(ok ? '招待リンクをコピーした' : `コピーできなかった。コード ${room.code} を伝えて`, !ok);
 }
 
+/** その部屋の1チームの人数（古い形の RoomState なら設定の上限） */
+function teamSizeOf(room) {
+  const n = Number(room.teamSize);
+  return Number.isInteger(n) && n >= 1 && n <= cfg.room.teamMax ? n : cfg.room.teamMax;
+}
+
 function renderList(listEl, countEl, list, room, you) {
   clear(listEl);
-  setText(countEl, `${list.length} / ${cfg.room.teamMax}`);
+  const size = teamSizeOf(room);
+  setText(countEl, `${list.length} / ${size}`);
   if (!listEl) return;
-  if (!list.length) { listEl.appendChild(el('li', 'empty', 'まだ誰もいない')); return; }
+  // ロビーでは CPU はまだ居ない。開始したら入るぶんを、先に見せておく
+  const botsToCome = room.fillBots && room.phase === PHASE.LOBBY ? Math.max(0, size - list.length) : 0;
+  if (!list.length && !botsToCome) { listEl.appendChild(el('li', 'empty', 'まだ誰もいない')); return; }
   for (const m of list) {
     const li = el('li', you && m.id === you.id ? 'me' : '');
     li.appendChild(el('span', 'name', m.name));
+    if (m.bot) li.appendChild(el('span', 'badge cpu', 'CPU'));
     if (you && m.id === you.id) li.appendChild(el('span', 'badge', '自分'));
     if (m.id === room.hostId) li.appendChild(el('span', 'badge host', 'ホスト'));
     listEl.appendChild(li);
   }
+  if (botsToCome) listEl.appendChild(el('li', 'empty', `＋ CPU ${botsToCome} 体（開始で入る）`));
 }
 
 function render(room, you) {
@@ -73,19 +84,25 @@ function render(room, you) {
   const isHost = !!you && room.hostId === you.id;
   const inLobby = room.phase === PHASE.LOBBY;
   const myTeam = you ? you.team : null;
-  const otherCount = myTeam === TEAM.A ? b.length : a.length;
+  const otherCount = (myTeam === TEAM.A ? b : a).filter((m) => !m.bot).length;
+  const size = teamSizeOf(room);
+
+  // 部屋の設定（変えられるのはホストだけ、ロビーの間だけ）
+  if (sizeSel) { sizeSel.value = String(size); sizeSel.dataset.canEdit = (isHost && inLobby) ? '1' : ''; }
+  if (botsChk) { botsChk.checked = !!room.fillBots; botsChk.dataset.canEdit = (isHost && inLobby) ? '1' : ''; }
+  setText(configNote, isHost ? '' : '（ホストが決める）');
 
   setHidden(startBtn, !isHost);
   let note;
   if (room.phase === PHASE.PLAYING) note = '試合中。まもなく出撃する';
   else if (room.phase === PHASE.RESULT) note = '結果を表示している。まもなく次の試合を始められる';
-  else if (isHost) note = '人がそろったら「開始」を押す（1人でも始められる）';
+  else if (isHost) note = room.fillBots ? '「開始」を押すと、空きに CPU が入って始まる' : '人がそろったら「開始」を押す（1人でも始められる）';
   else note = 'ホストの開始を待っている';
   setText(noteEl, note);
 
   if (teamBtn) {
     setText(teamBtn, myTeam === TEAM.A ? 'チーム B に変える' : myTeam === TEAM.B ? 'チーム A に変える' : 'チームを変える');
-    teamBtn.dataset.canSwitch = (inLobby && !!myTeam && otherCount < cfg.room.teamMax) ? '1' : '';
+    teamBtn.dataset.canSwitch = (inLobby && !!myTeam && otherCount < size) ? '1' : '';
   }
   if (startBtn) startBtn.dataset.canStart = (isHost && inLobby) ? '1' : '';
 }
@@ -96,6 +113,19 @@ export function init() {
   countA = $('lobby-count-a'); countB = $('lobby-count-b');
   noteEl = $('lobby-note');
   teamBtn = $('lobby-team'); startBtn = $('lobby-start'); leaveBtn = $('lobby-leave');
+  sizeSel = $('lobby-size'); botsChk = $('lobby-bots'); configNote = $('lobby-config-note');
+
+  // 変えられなかったとき（今いる人数より小さくした、など）は、表示を元に戻す
+  const sendConfig = (patch, failText) => {
+    if (busy) { lastSig = ''; return; }
+    busy = true;
+    actions.setConfig(patch).then((res) => {
+      if (!res || !res.ok) toast.show(res && res.code === 'TEAM_FULL' ? failText : actionErrorText(res && res.code), true);
+    }).catch((e) => { console.error(e); toast.show('うまくいかなかった。もう一度試して', true); })
+      .finally(() => { busy = false; lastSig = ''; });
+  };
+  if (sizeSel) sizeSel.addEventListener('change', () => sendConfig({ teamSize: Number(sizeSel.value) }, '今いる人数より小さくはできない'));
+  if (botsChk) botsChk.addEventListener('change', () => sendConfig({ fillBots: !!botsChk.checked }, ''));
 
   if (copyBtn) copyBtn.addEventListener('click', copyInvite);
   if (teamBtn) teamBtn.addEventListener('click', () => {
@@ -112,10 +142,12 @@ export function update() {
   if (!room) return;
   // 中身が変わったときだけ作り直す
   const members = Array.isArray(room.members) ? room.members : [];
-  const sig = [room.code, room.phase, room.hostId, you ? you.id : '', you ? you.team : '',
+  const sig = [room.code, room.phase, room.hostId, you ? you.id : '', you ? you.team : '', room.teamSize, room.fillBots ? 1 : 0,
     members.map((m) => (m ? `${m.id}:${m.slot}:${m.team}:${m.name}` : '')).join('|')].join('#');
   if (sig !== lastSig) { lastSig = sig; render(room, you); }
   setDisabled(teamBtn, busy || !(teamBtn && teamBtn.dataset.canSwitch));
   setDisabled(startBtn, busy || !(startBtn && startBtn.dataset.canStart));
   setDisabled(leaveBtn, busy);
+  setDisabled(sizeSel, busy || !(sizeSel && sizeSel.dataset.canEdit));
+  setDisabled(botsChk, busy || !(botsChk && botsChk.dataset.canEdit));
 }

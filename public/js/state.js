@@ -4,7 +4,7 @@
 /** 画面と試合の状態 */
 export const state = {
   screen: 'title',        // 'title' | 'lobby' | 'game' | 'result'
-  room: null,             // RoomState（{ code, phase, hostId, members: [{ id, slot, name, team }], score }）か null
+  room: null,             // RoomState（{ code, phase, hostId, members: [{ id, slot, name, team, bot? }], score, teamSize, fillBots }）か null
   you: null,              // { id, slot, team } か null
   me: null,               // 予測ずみの自分。Player（shared/sim.js）に rx, ry, rz（描画用のなめらかな位置）を足したもの
   players: new Map(),     // Map<slot, { slot, name, team, x, y, z, yaw, pitch, flags }>（補間ずみ。自分は入らない）
@@ -56,6 +56,7 @@ export const actions = {
   leaveRoom: notReady,    // ()
   setTeam: notReady,      // (team)
   startMatch: notReady,   // ()
+  setConfig: notReady,    // ({ teamSize?, fillBots? })。ホストがロビーで、1チームの人数と「空きを CPU で埋める」を変える
 };
 
 /** 設定の置き場所（ui が書き、view が読む） */

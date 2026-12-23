@@ -13,13 +13,24 @@ export default {
     correctionMs: 80, snapDistance: 2.0,
   },
   room: { codeLength: 4, codeChars: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
-          nameMaxLength: 12, maxMembers: 10, teamMax: 5, resultSec: 10 },
+          nameMaxLength: 12, maxMembers: 10, teamMax: 5, resultSec: 10 },   // teamMax は1チームの人数の上限。部屋ごとに 1〜teamMax で選べる
   match: { killTarget: 30, timeLimitSec: 300, respawnSec: 3 },
   player: { radius: 0.38, height: 1.75, eyeHeight: 1.62, hpMax: 100,
             walkSpeed: 6.3, sprintSpeed: 9.4, adsSpeedMul: 0.62,
             jumpSpeed: 8.6, gravity: 24, groundAccel: 12, airAccel: 2.5,
             stepHeight: 0.45, pitchLimit: 1.55, subStepDistance: 0.25 },
   hitbox: { bodyRadius: 0.38, bodyTop: 1.45, headRadius: 0.20, headCenterY: 1.60 },
+  // CPU（空きを埋める bot）。強さはここで決まる。今は弱め（人が1対1ならまず勝てるくらい）
+  // 強くするには: aimNoiseDeg を小さく、reactionTicks を小さく、pauseTicks を短く、sprint を true に
+  bot: { namePrefix: 'CPU',
+         reactionTicks: 36,           // 相手を見つけてから撃ち始めるまで（0.6秒）
+         turnSpeed: 5.5,              // 向きを回す速さ（rad/秒）
+         aimNoiseDeg: 5.5,            // 狙いのずれ（度。大きいほど当たらない）
+         fireConeDeg: 3.0,            // 狙いがこの角度に入っている間だけ撃つ
+         burstTicks: [4, 9], pauseTicks: [25, 55],    // 撃つ長さと休む長さ
+         sprint: false,               // 相手を探すときに走るか
+         engageRange: 60, keepNear: 6, keepFar: 22,   // 見つけられる距離と、保ちたい間合い（m）
+         repathTicks: 30, losTicks: 4, stuckTicks: 45, stuckDistance: 0.4 },
   weapons: {
     rifle: { name: 'ライフル', damage: 20, headMul: 2, cooldownTicks: 7, mag: 28,
              reloadTicks: 120, spreadDeg: 1.3, adsSpreadDeg: 0.3, pellets: 1, auto: true, range: 200 },

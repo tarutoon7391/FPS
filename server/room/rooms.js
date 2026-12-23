@@ -2,15 +2,18 @@
 import { EV, ERR, PHASE } from '../../shared/constants.js';
 import { getMap, DEFAULT_MAP_ID } from '../../shared/maps/index.js';
 import { fail } from '../io.js';
-import { pickTeam, teamHasRoom } from './teams.js';
-import { startMatch, joinMatch, leaveMatch, tickMatch, sendMatch, notifyTimeout } from './match.js';
+import { pickTeam, teamHasRoom, countTeams } from './teams.js';
+import { startMatch, joinMatch, leaveMatch, tickMatch, sendMatch, notifyTimeout, makeRoomForHuman, fillWithBots } from './match.js';
 
 class Room {
-  constructor(code) {
+  constructor(code, teamSize) {
     this.code = code;
+    this.teamSize = teamSize;   // 1チームの人数（1〜cfg.room.teamMax。ホストがロビーで変える）
+    this.fillBots = false;      // 試合のあいだ、空きを CPU で埋めるか
+    this.botSeq = 0;            // CPU につける番号
     this.phase = PHASE.LOBBY;
     this.hostId = null;
-    this.members = new Map();   // socketId → { id, slot, name, team, order }
+    this.members = new Map();   // id → { id, slot, name, team, order, bot? }。人は socketId、CPU は 'bot:番号'
     this.score = [0, 0];
     this.game = null;           // playing の間だけ Game
     this.match = null;
@@ -23,6 +26,16 @@ class Room {
   memberBySlot(slot) {
     for (const m of this.members.values()) if (m.slot === slot) return m;
     return null;
+  }
+  humans() {
+    const out = [];
+    for (const m of this.members.values()) if (!m.bot) out.push(m);
+    return out;
+  }
+  humanCount() {
+    let n = 0;
+    for (const m of this.members.values()) if (!m.bot) n += 1;
+    return n;
   }
   sortedMembers() {
     return [...this.members.values()].sort((a, b) => a.slot - b.slot);
@@ -37,8 +50,11 @@ class Room {
   state() {
     return {
       code: this.code, phase: this.phase, hostId: this.hostId,
-      members: this.sortedMembers().map((m) => ({ id: m.id, slot: m.slot, name: m.name, team: m.team })),
+      members: this.sortedMembers().map((m) => (m.bot
+        ? { id: m.id, slot: m.slot, name: m.name, team: m.team, bot: true }
+        : { id: m.id, slot: m.slot, name: m.name, team: m.team })),
       score: [this.score[0], this.score[1]],
+      teamSize: this.teamSize, fillBots: this.fillBots,
     };
   }
 }
@@ -65,13 +81,16 @@ export function createRoomManager({ io, cfg, createGame, map }) {
 
   function broadcastState(room) {
     const st = room.state();
-    for (const m of room.members.values()) io.to(m.id).emit(EV.ROOM_STATE, st);
+    for (const m of room.members.values()) if (!m.bot) io.to(m.id).emit(EV.ROOM_STATE, st);
   }
 
   function addMember(room, socketId, name) {
+    const team = pickTeam(room.members.values());   // 人の少ないほう（CPU は数えない）
+    // 試合中でそのチームが CPU で埋まっていたら、CPU を1体外して席を空ける
+    if (room.phase === PHASE.PLAYING && room.game) makeRoomForHuman(room, team);
     const mem = {
       id: socketId, slot: room.freeSlot(cfg.room.maxMembers), name,
-      team: pickTeam(room.members.values()), order: order++,
+      team, order: order++,
     };
     room.members.set(socketId, mem);
     bySocket.set(socketId, room);
@@ -85,7 +104,7 @@ export function createRoomManager({ io, cfg, createGame, map }) {
     /** `room:create` */
     create(socketId, name) {
       if (bySocket.has(socketId)) return fail(ERR.ALREADY_IN_ROOM);
-      const room = new Room(newCode());
+      const room = new Room(newCode(), cfg.room.teamMax);
       byCode.set(room.code, room);
       const mem = addMember(room, socketId, name);
       return joined(room, mem);
@@ -100,7 +119,7 @@ export function createRoomManager({ io, cfg, createGame, map }) {
       if (bySocket.has(socketId)) return answer(fail(ERR.ALREADY_IN_ROOM));
       const room = byCode.get(code);
       if (!room) return answer(fail(ERR.ROOM_NOT_FOUND));
-      if (room.members.size >= cfg.room.maxMembers) return answer(fail(ERR.ROOM_FULL));
+      if (room.humanCount() >= room.teamSize * 2) return answer(fail(ERR.ROOM_FULL));
       const mem = addMember(room, socketId, name);
       const res = answer(joined(room, mem));
       broadcastState(room);
@@ -117,8 +136,9 @@ export function createRoomManager({ io, cfg, createGame, map }) {
       leaveMatch(room, mem);
       room.members.delete(socketId);
       bySocket.delete(socketId);
-      if (room.members.size === 0) {
-        // 全員抜けたら部屋を消す
+      if (room.humanCount() === 0) {
+        // 人が全員抜けたら部屋を消す（CPU だけでは続けない）
+        room.members.clear();
         room.game = null; room.match = null;
         byCode.delete(room.code);
         return true;
@@ -126,9 +146,11 @@ export function createRoomManager({ io, cfg, createGame, map }) {
       if (room.hostId === socketId) {
         // 一番古くからいる人が引き継ぐ
         let oldest = null;
-        for (const m of room.members.values()) if (!oldest || m.order < oldest.order) oldest = m;
+        for (const m of room.humans()) if (!oldest || m.order < oldest.order) oldest = m;
         room.hostId = oldest.id;
       }
+      // 試合中なら、抜けた人の席を CPU で埋め直す
+      if (room.phase === PHASE.PLAYING && room.game) fillWithBots(room, deps, true);
       broadcastState(room);
       return true;
     },
@@ -140,8 +162,25 @@ export function createRoomManager({ io, cfg, createGame, map }) {
       if (room.phase !== PHASE.LOBBY) return fail(ERR.BAD_PHASE);
       const mem = room.members.get(socketId);
       if (mem.team === team) return { ok: true };
-      if (!teamHasRoom(room.members.values(), team, cfg)) return fail(ERR.TEAM_FULL);
+      if (!teamHasRoom(room.members.values(), team, room.teamSize)) return fail(ERR.TEAM_FULL);
       mem.team = team;
+      broadcastState(room);
+      return { ok: true };
+    },
+
+    /** `room:config`。ホストがロビーで、1チームの人数と「空きを CPU で埋める」を変える */
+    setConfig(socketId, { teamSize, fillBots }) {
+      const room = bySocket.get(socketId);
+      if (!room) return fail(ERR.NOT_IN_ROOM);
+      if (room.hostId !== socketId) return fail(ERR.NOT_HOST);
+      if (room.phase !== PHASE.LOBBY) return fail(ERR.BAD_PHASE);
+      if (teamSize !== undefined) {
+        // 今いる人数より小さくはできない
+        const c = countTeams(room.members.values());
+        if (c.A > teamSize || c.B > teamSize) return fail(ERR.TEAM_FULL);
+        room.teamSize = teamSize;
+      }
+      if (fillBots !== undefined) room.fillBots = fillBots;
       broadcastState(room);
       return { ok: true };
     },
