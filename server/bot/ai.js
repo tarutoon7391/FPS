@@ -23,12 +23,12 @@ function mulberry32(seed) {
 }
 
 /**
- * @param opts { cfg, map, nav, slot, seed }
+ * @param opts { cfg, map, nav, slot, seed, avoid }  avoid は入らない場所の印（相手チームのスポーンのまわり。無くてもよい）
  * @returns {{ think(tick, me, enemies): number[] }}
  *   me = Player（shared/sim.js）、enemies = [{ slot, x, y, z, dead }]
  *   返すのは配列の Input: [seq, mx, mz, yaw, pitch, buttons, viewTick]
  */
-export function createBot({ cfg, map, nav, slot, seed = 1 }) {
+export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
   const bc = cfg.bot, pc = cfg.player, w = cfg.weapons[WEAPON_ID];
   const rnd = mulberry32(seed * 7919 + slot * 104729 + 13);
   const between = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
@@ -87,7 +87,7 @@ export function createBot({ cfg, map, nav, slot, seed = 1 }) {
         st.target = best;
         if (best >= 0) { st.goalX = bx; st.goalZ = bz; st.hasGoal = true; }
         else if (!st.hasGoal || Math.hypot(st.goalX - me.x, st.goalZ - me.z) < 2) pickPatrolGoal(me);
-        st.path = nav.path(me.x, me.z, st.goalX, st.goalZ);
+        st.path = nav.path(me.x, me.z, st.goalX, st.goalZ, avoid);
         st.repathAt = tick + bc.repathTicks + (slot % 5);
       }
       let tgt = null;
@@ -103,7 +103,7 @@ export function createBot({ cfg, map, nav, slot, seed = 1 }) {
       let wx = me.x, wz = me.z, hasWay = false;
       for (let i = Math.min(st.path.length, 6) - 1; i >= 0; i--) {
         const px = nav.cx(st.path[i]), pz = nav.cz(st.path[i]);
-        if (i === 0 || nav.walkable(me.x, me.z, px, pz)) { wx = px; wz = pz; hasWay = true; break; }
+        if (i === 0 || nav.walkable(me.x, me.z, px, pz, avoid)) { wx = px; wz = pz; hasWay = true; break; }
       }
       let wdx = wx - me.x, wdz = wz - me.z;
       const wlen = Math.hypot(wdx, wdz);

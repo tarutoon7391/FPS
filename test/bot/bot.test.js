@@ -54,7 +54,7 @@ function duel({ ticks, seed = 1, cfg = baseCfg, targetAt }) {
 
 test('bot は壁を回りこんで相手を見つけ、撃って倒す（人と同じ入力だけで動く）', () => {
   for (const seed of [1, 2, 3]) {
-    const r = duel({ ticks: 60 * 40, seed, targetAt: arena1.spawns.B[2] });   // 相手は B のスポーン（壁の向こう）で止まっている
+    const r = duel({ ticks: 60 * 40, seed, targetAt: { x: 16, z: 14, yaw: 0 } });   // 相手は中央の壁の向こうで止まっている
     assert.equal(r.kills.length, 1, `seed ${seed}: 40秒以内に倒す`);
     assert.deepEqual({ by: r.kills[0].by, to: r.kills[0].to }, { by: 0, to: 1 });
     assert.ok(r.shots >= 5 && r.hits >= 3, `撃った ${r.shots} 当たった ${r.hits}`);
@@ -72,6 +72,33 @@ function roomSetup(over = {}) {
   return { cfg, io, rooms };
 }
 const lastState = (io, id) => io.sent.filter((m) => m.id === id && m.ev === EV.ROOM_STATE).pop().data;
+
+test('CPU は相手のスポーンのまわりへは歩いて入らない（出待ちを減らす）', () => {
+  const cfg = baseCfg, nav = buildNav(arena1, cfg);
+  const zoneB = nav.spawnZone(TEAM.B, cfg.bot.spawnAvoidRadius);
+  const b = arena1.spawns.B[2];
+  assert.equal(zoneB[nav.cellOf(b.x, b.z)], 1);
+  assert.equal(zoneB[nav.cellOf(0, -14)], 0);
+  const path = nav.path(arena1.spawns.A[2].x, arena1.spawns.A[2].z, b.x, b.z, zoneB);
+  assert.ok(path.length > 20);
+  for (const c of path) assert.equal(zoneB[c], 0, '道は印の外だけを通る');
+  // 実際に動かしても、スポーンの中には入らない。外から見えれば撃つ
+  const game = createGame({ map: arena1, cfg, hooks: { onKill() {} } });
+  game.addPlayer(0, TEAM.A, arena1.spawns.A[2]);
+  game.addPlayer(1, TEAM.B, b);
+  const bot = createBot({ cfg, map: arena1, nav, slot: 0, seed: 5, avoid: zoneB });
+  let minD = Infinity;
+  for (let i = 0; i < 60 * 30; i++) {
+    const me = game.getPlayer(0), t = game.getPlayer(1);
+    game.pushInputs(0, [bot.think(game.tick, me, [{ slot: 1, x: t.x, y: t.y, z: t.z, dead: t.dead }])]);
+    game.step();
+    for (const s of arena1.spawns.B) minD = Math.min(minD, Math.hypot(me.x - s.x, me.z - s.z));
+  }
+  assert.ok(minD > cfg.bot.spawnAvoidRadius - 1.5, `スポーン点にいちばん近づいた距離 ${minD}`);
+  // 自分がその中に居る（押しこまれた）ときは、外へ出る道がある
+  const out = nav.path(b.x, b.z, 0, -14, zoneB);
+  assert.ok(out.length > 5);
+});
 
 test('部屋の設定: 1チームの人数と CPU で埋めるかは、ホストがロビーで変える', () => {
   const { rooms, io } = roomSetup();

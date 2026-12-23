@@ -29,9 +29,22 @@ export function buildNav(map, cfg) {
     return iz * w + ix;
   }
 
-  /** そのマスが通れなければ、近くの通れるマスを返す */
-  function nearestFree(i) {
-    if (!blocked[i]) return i;
+  /** あるチームのスポーン点から radius m 以内のマスに印をつけたもの（相手チームの CPU が入らない場所） */
+  function spawnZone(team, radius) {
+    const mask = new Uint8Array(n);
+    const pts = (map.spawns && map.spawns[team]) || [];
+    for (let i = 0; i < n; i++) {
+      for (const p of pts) {
+        if ((cx(i) - p.x) ** 2 + (cz(i) - p.z) ** 2 <= radius * radius) { mask[i] = 1; break; }
+      }
+    }
+    return mask;
+  }
+
+  /** そのマスが通れなければ、近くの通れるマスを返す。avoid は入らない場所の印（無くてもよい） */
+  function nearestFree(i, avoid) {
+    const bad = (j) => blocked[j] || (avoid && avoid[j]);
+    if (!bad(i)) return i;
     const ix = i % w, iz = Math.floor(i / w);
     for (let d = 1; d < Math.max(w, h); d++) {
       let best = -1, bestD = Infinity;
@@ -40,7 +53,7 @@ export function buildNav(map, cfg) {
         const jx = ix + dx, jz = iz + dz;
         if (jx < 0 || jx >= w || jz < 0 || jz >= h) continue;
         const j = jz * w + jx;
-        if (blocked[j]) continue;
+        if (bad(j)) continue;
         const dd = dx * dx + dz * dz;
         if (dd < bestD) { bestD = dd; best = j; }
       }
@@ -50,8 +63,9 @@ export function buildNav(map, cfg) {
   }
 
   /** (fx, fz) から (tx, tz) までの道。マスの番号の配列（出発のマスは入らない）。行けなければ空 */
-  function path(fx, fz, tx, tz) {
-    const start = nearestFree(cellOf(fx, fz)), goal = nearestFree(cellOf(tx, tz));
+  function path(fx, fz, tx, tz, avoid) {
+    // 出発点が「入らない場所」の中でも、そこから出る道はさがす
+    const start = nearestFree(cellOf(fx, fz)), goal = nearestFree(cellOf(tx, tz), avoid);
     if (start === goal) return [goal];
     prev.fill(-1);
     let head = 0, tail = 0;
@@ -65,7 +79,8 @@ export function buildNav(map, cfg) {
         const jx = ix + dx, jz = iz + dz;
         if (jx < 0 || jx >= w || jz < 0 || jz >= h) continue;
         const j = jz * w + jx;
-        if (blocked[j] || prev[j] !== -1) continue;
+        if (prev[j] !== -1 || blocked[j]) continue;
+        if (avoid && avoid[j] && !avoid[c]) continue;   // 外から中へは入らない（中から外へは出られる）
         // 斜めは、角をかすめないときだけ
         if (dx !== 0 && dz !== 0 && (blocked[iz * w + jx] || blocked[jz * w + ix])) continue;
         prev[j] = c; queue[tail++] = j;
@@ -78,15 +93,16 @@ export function buildNav(map, cfg) {
   }
 
   /** 2点のあいだを、まっすぐ歩いて行けるか（通れないマスをまたがないか） */
-  function walkable(ax, az, bx, bz) {
+  function walkable(ax, az, bx, bz, avoid) {
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
     const steps = Math.max(1, Math.ceil(len / 0.4));
+    const inside = avoid ? avoid[cellOf(ax, az)] : 0;
     for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      if (blocked[cellOf(ax + dx * t, az + dz * t)]) return false;
+      const t = s / steps, c = cellOf(ax + dx * t, az + dz * t);
+      if (blocked[c] || (avoid && avoid[c] && !inside)) return false;
     }
     return true;
   }
 
-  return { w, h, blocked, cellOf, nearestFree, path, walkable, cx, cz };
+  return { w, h, blocked, cellOf, nearestFree, path, walkable, spawnZone, cx, cz };
 }

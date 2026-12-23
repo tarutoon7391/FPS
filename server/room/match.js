@@ -25,6 +25,7 @@ export function startMatch(room, deps) {
     ended: false,
     brains: new Map(),                        // CPU の頭。member.id → bot（server/bot/ai.js）
     nav: null,                                // CPU の道さがし（CPU が出るときに作る）
+    zones: null,                              // チームごとの、スポーンのまわり（相手チームの CPU は入らない）
   };
   room.match = m;
   room.score = m.score;
@@ -45,7 +46,10 @@ export function fillWithBots(room, deps, awayFromEnemies) {
   const { cfg } = deps;
   const m = room.match;
   if (!room.fillBots || !m || !room.game) return 0;
-  if (!m.nav) m.nav = buildNav(m.map, cfg);
+  if (!m.nav) {
+    m.nav = buildNav(m.map, cfg);
+    m.zones = { [TEAM.A]: m.nav.spawnZone(TEAM.A, cfg.bot.spawnAvoidRadius), [TEAM.B]: m.nav.spawnZone(TEAM.B, cfg.bot.spawnAvoidRadius) };
+  }
   let added = 0;
   for (const team of [TEAM.A, TEAM.B]) {
     for (;;) {
@@ -55,7 +59,7 @@ export function fillWithBots(room, deps, awayFromEnemies) {
       const n = ++room.botSeq;
       const mem = { id: `bot:${n}`, slot, name: `${cfg.bot.namePrefix}${n}`, team, order: Infinity, bot: true };
       room.members.set(mem.id, mem);
-      m.brains.set(mem.id, createBot({ cfg, map: m.map, nav: m.nav, slot, seed: n }));
+      m.brains.set(mem.id, createBot({ cfg, map: m.map, nav: m.nav, slot, seed: n, avoid: m.zones[otherTeam(team)] }));
       deploy(room, mem, awayFromEnemies);
       added += 1;
     }
