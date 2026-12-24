@@ -132,6 +132,7 @@ export function update(dt) {
   setClass(els.ammo, 'empty', ammo === 0);
   setHidden(els.reload, !reloading);
   setClass(els.crosshair, 'dead', dead);
+  setClass(els.crosshair, 'ads', !!me && !dead && !!me.ads);   // 構えている間は銃の照準で狙うので、十字は消す
 
   // 当たりの印
   const hitLeft = hitUntil - now;

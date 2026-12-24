@@ -1,74 +1,161 @@
-// 自分の銃（箱を組んだライフル）。世界を描いたあと、深度を消して上から重ねて描く。
+// 自分の銃（箱を組んだライフル）と、それを持つ両手。世界を描いたあと、深度を消して上から重ねて描く。
 import * as THREE from 'three';
 import cfg from '../../../shared/config.js';
 import { WEAPON_ID } from '../../../shared/constants.js';
 import { teamColor } from './colors.js';
+import { fxTextures } from './fxTextures.js';
 
 // ---- 見た目だけの数値
-const HIP_POS = [0.2, -0.19, -0.46];       // 腰だめの位置（カメラから見て）
-const ADS_POS = [0, -0.118, -0.34];        // ADS の位置（照準が画面の中央に来る）
-const SPRINT_POS = [0.06, -0.06, 0.04];    // ダッシュ中に足すずれ
+const SIGHT_Y = 0.075;                     // 照準の線の高さ（銃の中心から）。ADS ではこの線が画面の中央に来る
+const HIP_POS = [0.165, -0.205, -0.52];    // 腰だめの位置（カメラから見て）。画面の右下 1/4 くらいに収まる
+const HIP_ROT = [0.02, 0.07, 0];           // 腰だめでは、銃口を少し画面の中央へ向ける
+const ADS_POS = [0, -SIGHT_Y, -0.48];      // ADS の位置（前後の照準が画面の中央で重なる）
+const SPRINT_POS = [0.05, -0.05, 0.05];    // ダッシュ中に足すずれ
 const SPRINT_ROT = [-0.35, 0.55, 0.12];
-const COLOR_BODY = 0x2a2e35, COLOR_DARK = 0x16191e, COLOR_ACCENT = 0x5b626e, COLOR_SKIN = 0xe9c9a4;
+const CROUCH_POS = [-0.012, 0.012, 0.02];  // しゃがんでいる間に足すずれ（少し引きつけて、傾ける）
+const CROUCH_ROLL = 0.07;
+const COLOR_BODY = 0x2b2f36, COLOR_DARK = 0x15181d, COLOR_ACCENT = 0x596170, COLOR_GLOVE = 0x24272c;
+const SLEEVE_SHADE = 0.62;                 // 袖は、チームの色を少し暗くした色（まぶしくならないように）
 const KICK_IMPULSE = 2.0;                  // 撃ったときに後ろへ跳ねる強さ
 const KICK_STIFF = 240, KICK_DAMP = 24;    // 跳ねを戻すバネ
 const KICK_PITCH = 1.6;                    // 跳ねに合わせて銃口が上がる量
 const BOB_FREQ = 1.5, BOB_AMP = 0.012, BOB_AMP_SPRINT = 0.026;
-const FLASH_TIME = 0.05;
-const FLASH_COLOR = 0xffd27a;
 const RELOAD_DROP = 0.09, RELOAD_ROLL = 0.75, RELOAD_PITCH = 0.3;
 const MAG_DROP = 0.3;
+const MUZZLE_Z = -0.69;                    // 銃口の先（銃の中心から）
+const BARREL_Y = 0.012;
+// 銃口の光
+const FLASH_TIME = 0.045;                  // 2〜3フレームで消える
+const FLASH_COLOR = 0xffd9a0;
+const FLASH_STAR = [0.15, 0.24];           // 正面の星形の大きさ（m。毎発この間でばらつく）
+const FLASH_TONGUE = [0.16, 0.26];         // 前へ伸びる炎の長さ
+const FLASH_ADS_MUL = 0.8;                 // ADS 中は的が隠れないよう少し小さく
+const FLASH_GLOW = 2.1, FLASH_GLOW_OPACITY = 0.42;      // 星形のまわりの、ぼけた光（星形の何倍の大きさか）
+const FLASH_LIGHT = 0.55, FLASH_LIGHT_DISTANCE = 1.6;   // 手元の銃と腕を照らす光
+const FLASH_LIGHT_COLOR = 0xffc27a;
+// 連射のあとの煙
+const SMOKE_MAX = 8;
+const SMOKE_HEAT_MIN = 4;                  // これだけ続けて撃つと、撃ちやんだあとに煙が出る
+const SMOKE_HEAT_MAX = 14, SMOKE_HEAT_COOL = 5;          // たまる上限と、1秒に冷める量
+const SMOKE_DELAY = 0.2, SMOKE_RATE = 12;  // 撃ちやんでから出はじめるまで（秒）と、1秒に出る数
+const SMOKE_LIFE = 0.9, SMOKE_SIZE = [0.035, 0.2], SMOKE_OPACITY = 0.3, SMOKE_RISE = 0.17;
+const SMOKE_COLOR = 0xd9d9d9;
 
 const RELOAD_SEC = cfg.weapons[WEAPON_ID].reloadTicks / cfg.net.tickRate;
 
-let root = null, gun = null, mag = null, flash = null, armMat = null;
+let root = null, gun = null, mag = null, armMat = null;
+let flash = null, flashStar = null, flashGlow = null, flashT1 = null, flashT2 = null, flashLight = null, flashScale = 1, tx = null;
 let kick = 0, kickV = 0;
 let bob = 0;
 let flashT = 0;
 let reloadT = -1;            // リロードが始まってからの秒数（-1 ならしていない）
+let heat = 0, sinceShot = 9, smokeLeft = 0, smokeAcc = 0, smokeNext = 0;
+let plain = false;           // ?svg の簡易描画（絵つきの板が色の四角になってしまうので、銃口の光と煙は出さない）
+const smokes = [];
 const magHome = new THREE.Vector3();
+const _m = new THREE.Vector3();
+const rand = (a, b) => a + Math.random() * (b - a);
 
-function box(w, h, d, mat, x, y, z) {
+function box(w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
+  if (rx || ry || rz) m.rotation.set(rx, ry, rz);
   return m;
+}
+
+function buildGun(body, dark, accent) {
+  const g = new THREE.Group();
+  // 銃の中心は機関部。前は -z、照準の線は y = SIGHT_Y
+  g.add(box(0.05, 0.075, 0.34, body, 0, 0, 0));                    // 機関部
+  g.add(box(0.03, 0.014, 0.3, accent, 0, 0.044, -0.02));           // 上のレール
+  g.add(box(0.004, 0.02, 0.05, dark, 0.026, 0.012, -0.02));        // 排きょう口
+  g.add(box(0.024, 0.024, 0.3, dark, 0, BARREL_Y, -0.47));         // 銃身
+  g.add(box(0.034, 0.034, 0.06, dark, 0, BARREL_Y, -0.65));        // 銃口の部品
+  g.add(box(0.052, 0.058, 0.24, accent, 0, 0.004, -0.29));         // ハンドガード
+  g.add(box(0.04, 0.014, 0.2, dark, 0, -0.03, -0.29));             // ハンドガードの下の段
+  g.add(box(0.056, 0.012, 0.03, dark, 0, 0.004, -0.2));            // ハンドガードの帯
+  g.add(box(0.056, 0.012, 0.03, dark, 0, 0.004, -0.38));
+  // 前の照準: 台と、細い柱（先が照準の線）
+  g.add(box(0.018, 0.02, 0.022, dark, 0, 0.035, -0.4));
+  g.add(box(0.007, 0.03, 0.007, dark, 0, SIGHT_Y - 0.015, -0.4));
+  // 後ろの照準: 台と、左右の柱（あいだから前の柱を見る）
+  g.add(box(0.036, 0.012, 0.02, dark, 0, 0.056, 0.1));
+  g.add(box(0.005, 0.016, 0.01, dark, -0.0125, SIGHT_Y - 0.004, 0.1));
+  g.add(box(0.005, 0.016, 0.01, dark, 0.0125, SIGHT_Y - 0.004, 0.1));
+  // ストック
+  g.add(box(0.03, 0.036, 0.1, dark, 0, -0.01, 0.21));              // 付け根
+  g.add(box(0.036, 0.06, 0.14, body, 0, -0.024, 0.31));
+  g.add(box(0.04, 0.086, 0.028, dark, 0, -0.032, 0.39));           // 肩当て
+  // グリップと引き金まわり
+  g.add(box(0.04, 0.1, 0.045, dark, 0, -0.082, 0.115, 0.28));
+  g.add(box(0.012, 0.008, 0.075, dark, 0, -0.05, 0.045));
+  return g;
+}
+
+function buildHands(glove) {
+  const h = new THREE.Group();
+  // 左手（ハンドガードを下から支える）: てのひら、にぎる指、親指、前腕
+  h.add(box(0.062, 0.03, 0.1, glove, -0.004, -0.052, -0.29));
+  for (let i = 0; i < 4; i++) h.add(box(0.014, 0.05, 0.019, glove, 0.033, -0.022, -0.327 + i * 0.024));
+  h.add(box(0.014, 0.04, 0.05, glove, -0.034, -0.026, -0.275));
+  h.add(box(0.054, 0.054, 0.24, armMat, -0.052, -0.125, -0.205, 0.62, -0.36, 0));
+  // 右手（グリップをにぎる）: にぎりこぶし、引き金の指、前腕
+  h.add(box(0.052, 0.07, 0.06, glove, 0, -0.085, 0.12, 0.28));
+  h.add(box(0.012, 0.014, 0.05, glove, 0.022, -0.04, 0.07));
+  h.add(box(0.062, 0.062, 0.3, armMat, 0.045, -0.165, 0.265, -0.5, 0.2, 0));
+  return h;
 }
 
 export function initViewmodel(gfx) {
   const body = new THREE.MeshLambertMaterial({ color: COLOR_BODY });
   const dark = new THREE.MeshLambertMaterial({ color: COLOR_DARK });
   const accent = new THREE.MeshLambertMaterial({ color: COLOR_ACCENT });
-  armMat = new THREE.MeshLambertMaterial({ color: COLOR_SKIN });
+  const glove = new THREE.MeshLambertMaterial({ color: COLOR_GLOVE });
+  armMat = new THREE.MeshLambertMaterial({ color: teamColor(null) });
+  armMat.color.multiplyScalar(SLEEVE_SHADE);
+  tx = fxTextures();
+  plain = !!gfx.svg;
 
   root = new THREE.Group();
-  gun = new THREE.Group();
-  // 銃の中心は機関部。前は -z
-  gun.add(box(0.055, 0.085, 0.42, body, 0, 0, 0));              // 機関部
-  gun.add(box(0.03, 0.03, 0.34, dark, 0, 0.012, -0.37));        // 銃身
-  gun.add(box(0.05, 0.05, 0.2, accent, 0, 0.0, -0.3));          // ハンドガード
-  gun.add(box(0.05, 0.075, 0.22, body, 0, -0.012, 0.31));       // ストック
-  gun.add(box(0.045, 0.1, 0.05, dark, 0, -0.085, 0.1));         // グリップ
-  gun.add(box(0.012, 0.03, 0.012, dark, 0, 0.058, -0.5));       // 前の照準
-  gun.add(box(0.03, 0.028, 0.03, dark, 0, 0.056, 0.12));        // 後ろの照準
-  mag = box(0.04, 0.15, 0.065, accent, 0, -0.11, -0.06);        // マガジン
+  gun = buildGun(body, dark, accent);
+  mag = box(0.036, 0.14, 0.06, accent, 0, -0.105, -0.05, 0.12);   // マガジン
   magHome.copy(mag.position);
   gun.add(mag);
-  gun.add(box(0.06, 0.06, 0.22, armMat, 0.01, -0.06, -0.26));   // 左手（支える手）
-  gun.add(box(0.07, 0.07, 0.26, armMat, 0.03, -0.12, 0.2));     // 右腕
+  gun.add(buildHands(glove));
 
-  // 銃口の光（2枚の板を十字に）
-  const flashMat = new THREE.MeshBasicMaterial({
-    color: FLASH_COLOR, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending,
-    depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+  // 銃口の光: 正面の星形（毎発ちがう形）と、前へ伸びる炎（2枚を十字に）
+  const fm = (map) => new THREE.MeshBasicMaterial({
+    map, color: FLASH_COLOR, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide, fog: false,
   });
   flash = new THREE.Group();
-  const p1 = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), flashMat);
-  const p2 = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.05), flashMat);
-  p2.rotation.y = Math.PI / 2;
-  flash.add(p1, p2);
-  flash.position.set(0, 0.012, -0.58);
+  flashStar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fm(tx.stars[0]));
+  const tongueGeo = new THREE.PlaneGeometry(1, 1);
+  tongueGeo.translate(0.5, 0, 0);                                  // 左はし（銃口）を原点に
+  flashT1 = new THREE.Mesh(tongueGeo, fm(tx.tongues[0]));
+  flashT2 = new THREE.Mesh(tongueGeo, flashT1.material);
+  // 絵の右（先）が -z（前）へ向くように回し、そのあと銃身のまわり（z）に回す
+  flashT1.rotation.order = 'ZYX'; flashT2.rotation.order = 'ZYX';
+  flashT1.rotation.set(0, Math.PI / 2, 0);
+  flashT2.rotation.set(0, Math.PI / 2, Math.PI / 2);
+  flashGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fm(tx.glow));
+  flash.add(flashGlow, flashStar, flashT1, flashT2);
+  flash.position.set(0, BARREL_Y, MUZZLE_Z);
   flash.visible = false;
   gun.add(flash);
+  // 撃った瞬間に、銃と腕を照らす光（置いたままにして強さだけ変える）
+  flashLight = new THREE.PointLight(FLASH_LIGHT_COLOR, 0, FLASH_LIGHT_DISTANCE, 2);
+  flashLight.position.set(0.02, 0.1, MUZZLE_Z + 0.22);
+  gun.add(flashLight);
+
+  // 連射のあとに銃口から上がる煙
+  for (let i = 0; i < SMOKE_MAX; i++) {
+    const mat = new THREE.SpriteMaterial({ map: tx.smoke, color: SMOKE_COLOR, transparent: true, opacity: 0, depthWrite: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.visible = false;
+    root.add(sprite);
+    smokes.push({ sprite, mat, life: 0, vx: 0, vy: 0 });
+  }
 
   root.add(gun);
   root.visible = false;
@@ -78,17 +165,62 @@ export function initViewmodel(gfx) {
 export function vmFire() {
   kickV += KICK_IMPULSE;
   flashT = FLASH_TIME;
-  if (flash) flash.rotation.z = Math.random() * Math.PI;
+  heat = Math.min(SMOKE_HEAT_MAX, heat + 1); sinceShot = 0; smokeLeft = 0;
+  if (!flash) return;
+  // 毎発、形・向き・大きさを変える
+  flashStar.material.map = tx.stars[(Math.random() * tx.stars.length) | 0];
+  flashT1.material.map = tx.tongues[(Math.random() * tx.tongues.length) | 0];
+  flashStar.rotation.z = Math.random() * Math.PI * 2;
+  const s = rand(FLASH_STAR[0], FLASH_STAR[1]), l = rand(FLASH_TONGUE[0], FLASH_TONGUE[1]);
+  flashStar.scale.set(s, s, 1);
+  flashGlow.scale.set(s * FLASH_GLOW, s * FLASH_GLOW, 1);
+  flashT1.scale.set(l, s * 0.55, 1); flashT2.scale.set(l, s * 0.55, 1);
+  flashT1.rotation.z = Math.random() * Math.PI;                    // 炎の十字を、銃身のまわりに回す
+  flashT2.rotation.z = flashT1.rotation.z + Math.PI / 2;
 }
 export function vmReloadStart() { reloadT = 0; }
 export function vmReloadEnd() { reloadT = -1; }
-export function vmReset() { kick = 0; kickV = 0; reloadT = -1; flashT = 0; }
+export function vmReset() {
+  kick = 0; kickV = 0; reloadT = -1; flashT = 0; heat = 0; sinceShot = 9; smokeLeft = 0;
+  for (const s of smokes) { s.life = 0; s.sprite.visible = false; }
+  if (flashLight) flashLight.intensity = 0;
+}
 
-/** 腕の色をチームの色に寄せる（袖のつもり） */
-export function vmSetTeam(team) { if (armMat) armMat.color.setHex(teamColor(team)); }
+/** 腕（袖）の色をチームの色にする */
+export function vmSetTeam(team) { if (armMat) armMat.color.setHex(teamColor(team)).multiplyScalar(SLEEVE_SHADE); }
+
+/** 銃口の位置（銃のカメラから見た座標）を out に入れる。まだ無ければ false */
+export function vmMuzzle(out) {
+  if (!root || !flash) return false;
+  root.updateWorldMatrix(true, true);
+  flash.getWorldPosition(out);
+  return true;
+}
+
+/** 排きょう口の位置（銃のカメラから見た座標）を out に入れる */
+export function vmEjectPort(out) {
+  if (!root || !gun) return false;
+  root.updateWorldMatrix(true, true);
+  out.set(0.03, 0.02, -0.02);
+  gun.localToWorld(out);
+  return true;
+}
 
 const smooth = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
+
+function emitSmoke() {
+  if (plain) return;
+  const s = smokes[smokeNext]; smokeNext = (smokeNext + 1) % SMOKE_MAX;
+  flash.getWorldPosition(_m);            // 銃口（root の親 = vmScene は動かないので、そのまま root の中の座標として使える）
+  root.worldToLocal(_m);
+  s.life = SMOKE_LIFE;
+  s.vx = rand(-0.03, 0.03); s.vy = SMOKE_RISE * rand(0.7, 1.2);
+  s.mat.rotation = Math.random() * Math.PI * 2;
+  s.sprite.position.copy(_m);
+  s.sprite.scale.set(SMOKE_SIZE[0], SMOKE_SIZE[0], 1);
+  s.sprite.visible = true;
+}
 
 /**
  * @param o.visible  出すかどうか
@@ -97,11 +229,12 @@ const lerp = (a, b, t) => a + (b - a) * t;
  * @param o.speed    水平の速さ（m/秒）
  * @param o.onGround 地面にいるか
  * @param o.reloading リロード中か（sim の状態）
+ * @param o.duck     しゃがみの度合い（0〜1。無ければ 0）
  */
 export function updateViewmodel(dt, o) {
   if (!root) return;
   root.visible = !!o.visible;
-  if (!root.visible) return;
+  if (!root.visible) { if (flashLight) flashLight.intensity = 0; return; }
 
   // 跳ねのバネ（細かく刻んで安定させる）
   let left = Math.min(dt, 0.05);
@@ -130,21 +263,53 @@ export function updateViewmodel(dt, o) {
     }
   }
   const sF = o.sprintF * (1 - rl);
+  const a = o.adsF, hip = 1 - a;
+  const cr = (o.duck || 0) * hip;                                   // しゃがみの持ち方は、腰だめのときだけ
 
-  const a = o.adsF;
   root.position.set(
-    lerp(HIP_POS[0], ADS_POS[0], a) + bx + SPRINT_POS[0] * sF,
-    lerp(HIP_POS[1], ADS_POS[1], a) + by + SPRINT_POS[1] * sF - RELOAD_DROP * rl,
-    lerp(HIP_POS[2], ADS_POS[2], a) + kick * 0.05 + SPRINT_POS[2] * sF,
+    lerp(HIP_POS[0], ADS_POS[0], a) + bx + SPRINT_POS[0] * sF + CROUCH_POS[0] * cr,
+    lerp(HIP_POS[1], ADS_POS[1], a) + by + SPRINT_POS[1] * sF - RELOAD_DROP * rl + CROUCH_POS[1] * cr,
+    lerp(HIP_POS[2], ADS_POS[2], a) + kick * 0.05 + SPRINT_POS[2] * sF + CROUCH_POS[2] * cr,
   );
   root.rotation.set(
-    kick * KICK_PITCH * 0.05 + SPRINT_ROT[0] * sF + RELOAD_PITCH * rl,
-    SPRINT_ROT[1] * sF,
-    SPRINT_ROT[2] * sF + RELOAD_ROLL * rl,
+    HIP_ROT[0] * hip + kick * KICK_PITCH * 0.05 * (1 - a * 0.6) + SPRINT_ROT[0] * sF + RELOAD_PITCH * rl,
+    HIP_ROT[1] * hip + SPRINT_ROT[1] * sF,
+    HIP_ROT[2] * hip + SPRINT_ROT[2] * sF + RELOAD_ROLL * rl + CROUCH_ROLL * cr,
   );
   mag.position.set(magHome.x, magHome.y - MAG_DROP * magOff, magHome.z);
   mag.visible = magOff < 0.98;
 
-  if (flashT > 0) { flashT -= dt; flash.visible = true; flash.scale.setScalar(0.7 + Math.random() * 0.6); }
-  else flash.visible = false;
+  // 銃口の光と、手元を照らす光
+  if (flashT > 0) {
+    const k = flashT / FLASH_TIME;
+    flashT -= dt;
+    flashScale = lerp(1, FLASH_ADS_MUL, a);
+    flash.visible = !plain;
+    flash.scale.setScalar(flashScale * (0.75 + 0.25 * k));
+    flashStar.material.opacity = 0.95 * k;
+    flashT1.material.opacity = 0.9 * k;
+    flashGlow.material.opacity = FLASH_GLOW_OPACITY * k;
+    flashLight.intensity = FLASH_LIGHT * k;
+  } else {
+    flash.visible = false;
+    flashLight.intensity = 0;
+  }
+
+  // 連射のあとの煙（撃っている間はためるだけ。撃ちやんだら、たまったぶんだけ出す）
+  sinceShot += dt;
+  if (sinceShot > SMOKE_DELAY && heat >= SMOKE_HEAT_MIN && smokeLeft <= 0) { smokeLeft = heat / SMOKE_HEAT_MAX * 0.9; heat = 0; }
+  if (sinceShot > SMOKE_DELAY) heat = Math.max(0, heat - SMOKE_HEAT_COOL * dt);
+  if (smokeLeft > 0) {
+    smokeLeft -= dt; smokeAcc += dt * SMOKE_RATE;
+    while (smokeAcc >= 1) { smokeAcc -= 1; emitSmoke(); }
+  }
+  for (const s of smokes) {
+    if (s.life <= 0) continue;
+    s.life -= dt;
+    if (s.life <= 0) { s.sprite.visible = false; continue; }
+    const t = 1 - s.life / SMOKE_LIFE, size = lerp(SMOKE_SIZE[0], SMOKE_SIZE[1], t);
+    s.sprite.position.x += s.vx * dt; s.sprite.position.y += s.vy * dt;
+    s.sprite.scale.set(size, size, 1);
+    s.mat.opacity = SMOKE_OPACITY * (t < 0.15 ? t / 0.15 : (1 - t) / 0.85) * (1 - a * 0.5);
+  }
 }

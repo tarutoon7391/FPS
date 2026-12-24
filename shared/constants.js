@@ -9,8 +9,8 @@ export const EV = {
   ROOM_STATE: 'room:state', MATCH_START: 'match:start', MATCH_END: 'match:end',
   GAME_SNAP: 'game:snap', GAME_EVENTS: 'game:ev', ERROR: 'error',
 };
-export const BTN  = { JUMP: 1, SPRINT: 2, FIRE: 4, ADS: 8, RELOAD: 16 };
-export const FLAG = { ON_GROUND: 1, SPRINT: 2, ADS: 4, DEAD: 8, RELOADING: 16 };
+export const BTN  = { JUMP: 1, SPRINT: 2, FIRE: 4, ADS: 8, RELOAD: 16, CROUCH: 32 };
+export const FLAG = { ON_GROUND: 1, SPRINT: 2, ADS: 4, DEAD: 8, RELOADING: 16, CROUCH: 32 };
 export const TEAM = { A: 'A', B: 'B' };
 export const PHASE = { LOBBY: 'lobby', PLAYING: 'playing', RESULT: 'result' };
 export const ERR = {

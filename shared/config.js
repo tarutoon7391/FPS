@@ -18,7 +18,11 @@ export default {
   player: { radius: 0.38, height: 1.75, eyeHeight: 1.62, hpMax: 100,
             walkSpeed: 6.3, sprintSpeed: 9.4, adsSpeedMul: 0.62,
             jumpSpeed: 8.6, gravity: 24, groundAccel: 12, airAccel: 2.5,
-            stepHeight: 0.45, pitchLimit: 1.55, subStepDistance: 0.25 },
+            stepHeight: 0.45, pitchLimit: 1.55, subStepDistance: 0.25,
+            // しゃがみ: 目と当たりの形が crouchEyeHeight ぶんまで下がり、遅くなり、弾がばらけにくくなる
+            crouchHeight: 1.25, crouchEyeHeight: 1.12, crouchSpeedMul: 0.5,
+            crouchTicks: 8,               // 立ち⇔しゃがみにかかる時間（0.13秒）
+            crouchSpreadMul: 0.7 },
   hitbox: { bodyRadius: 0.38, bodyTop: 1.45, headRadius: 0.20, headCenterY: 1.60 },
   // CPU（空きを埋める bot）。強さはここで決まる。今は弱め（人が1対1ならまず勝てるくらい）
   // 強くするには: aimNoiseDeg を小さく、reactionTicks を小さく、pauseTicks を短く、sprint を true に
@@ -28,6 +32,7 @@ export default {
          aimNoiseDeg: 5.5,            // 狙いのずれ（度。大きいほど当たらない）
          fireConeDeg: 3.0,            // 狙いがこの角度に入っている間だけ撃つ
          burstTicks: [4, 9], pauseTicks: [25, 55],    // 撃つ長さと休む長さ
+         crouchChance: 0.3, crouchTicks: [50, 110],   // 撃ち始めにしゃがむ割合と、しゃがんでいる長さ
          sprint: false,               // 相手を探すときに走るか
          engageRange: 60, keepNear: 6, keepFar: 22,   // 見つけられる距離と、保ちたい間合い（m）
          spawnAvoidRadius: 7,         // 相手のスポーン点からこの距離（m）より中へは歩いて入らない（出待ちを減らす）

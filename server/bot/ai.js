@@ -2,6 +2,7 @@
 // 位置や当たりを直接いじることはしない。作った入力は、人の入力と同じ道（game.pushInputs）を通る。
 import { BTN, WEAPON_ID } from '../../shared/constants.js';
 import { raycastWorld } from '../../shared/collide.js';
+import { crouchDrop, eyeHeightOf } from '../../shared/sim.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -28,9 +29,13 @@ function mulberry32(seed) {
  *   me = Player（shared/sim.js）、enemies = [{ slot, x, y, z, dead }]
  *   返すのは配列の Input: [seq, mx, mz, yaw, pitch, buttons, viewTick]
  */
+const AVOID_LOOK_STEPS = [0.25, 0.6, 1];   // spawnAvoidLook の何倍先を見るか
+
 export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
   const bc = cfg.bot, pc = cfg.player, w = cfg.weapons[WEAPON_ID];
   const rnd = mulberry32(seed * 7919 + slot * 104729 + 13);
+  const crnd = mulberry32(seed * 3571 + slot * 8191 + 7);          // しゃがむかどうかを決める乱数（ほかの動きの乱数と分ける）
+  const drop = crouchDrop(cfg);
   const between = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
   const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.866;   // だいたい標準偏差1
   const turnPerTick = bc.turnSpeed / cfg.net.tickRate;
@@ -38,15 +43,15 @@ export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
     seq: 0, yaw: 0, pitch: 0, wasDead: true,
     target: -1, visible: false, seenTicks: 0,
     path: [], repathAt: 0, losAt: 0, goalX: 0, goalZ: 0, hasGoal: false,
-    burstLeft: 0, pauseLeft: 0,
+    burstLeft: 0, pauseLeft: 0, crouchLeft: 0,
     strafe: rnd() < 0.5 ? 1 : -1, strafeLeft: 0,
     errYaw: 0, errPitch: 0, errTYaw: 0, errTPitch: 0, errAt: 0,
     checkAt: 0, lastX: 0, lastZ: 0, unstick: 0, unstickX: 0, unstickZ: 0, wantJump: false,
   };
 
   function canSee(me, t) {
-    const ox = me.x, oy = me.y + pc.eyeHeight, oz = me.z;
-    const dx = t.x - ox, dy = t.y + 1.2 - oy, dz = t.z - oz, len = Math.hypot(dx, dy, dz);
+    const ox = me.x, oy = me.y + eyeHeightOf(me, cfg), oz = me.z;
+    const dx = t.x - ox, dy = t.y + 1.2 - drop * (t.duck || 0) - oy, dz = t.z - oz, len = Math.hypot(dx, dy, dz);
     if (len > bc.engageRange) return false;
     if (len < 0.01) return true;
     return !raycastWorld(map.solids, { x: ox, y: oy, z: oz }, { x: dx / len, y: dy / len, z: dz / len }, len);
@@ -117,7 +122,8 @@ export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
           st.errAt = tick + between(12, 28);
         }
         st.errYaw += (st.errTYaw - st.errYaw) * 0.12; st.errPitch += (st.errTPitch - st.errPitch) * 0.12;
-        const dx = tgt.x - me.x, dy = tgt.y + 1.15 - (me.y + pc.eyeHeight), dz = tgt.z - me.z;
+        // しゃがんでいる相手は、胸も低い
+        const dx = tgt.x - me.x, dy = tgt.y + 1.15 - drop * 0.8 * (tgt.duck || 0) - (me.y + eyeHeightOf(me, cfg)), dz = tgt.z - me.z;
         const flat = Math.hypot(dx, dz) || 1e-6;
         wantYaw = Math.atan2(-dx, -dz) + st.errYaw;
         wantPitch = Math.atan2(dy, flat) + st.errPitch;
@@ -137,7 +143,13 @@ export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
             st.burstLeft -= 1;
             if (st.burstLeft === 0) st.pauseLeft = between(bc.pauseTicks[0], bc.pauseTicks[1]);
           } else if (st.pauseLeft > 0) st.pauseLeft -= 1;
-          else if (onTarget) { st.burstLeft = between(bc.burstTicks[0], bc.burstTicks[1]); buttons |= BTN.FIRE; }
+          else if (onTarget) {
+            st.burstLeft = between(bc.burstTicks[0], bc.burstTicks[1]); buttons |= BTN.FIRE;
+            // ときどき、しゃがんで撃つ（その間は動きが遅くなり、弾がばらけにくい）
+            if (st.crouchLeft <= 0 && crnd() < bc.crouchChance) {
+              st.crouchLeft = bc.crouchTicks[0] + Math.floor(crnd() * (bc.crouchTicks[1] - bc.crouchTicks[0] + 1));
+            }
+          }
         }
       } else {
         // 探す: 道にそって走る。弾が減っていたら今のうちにこめる
@@ -147,8 +159,9 @@ export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
           if (bc.sprint && Math.abs(wrap(wantYaw - st.yaw)) < 0.5) buttons |= BTN.SPRINT;
         }
         if (me.reloadEndAt === 0 && me.ammo < w.mag * 0.5) buttons |= BTN.RELOAD;
-        st.burstLeft = 0;
+        st.burstLeft = 0; st.crouchLeft = 0;
       }
+      if (st.crouchLeft > 0) { st.crouchLeft -= 1; buttons |= BTN.CROUCH; }
 
       // 引っかかったら、少しのあいだ別の向きへ動いて跳ぶ
       if (tick >= st.checkAt) {
@@ -167,14 +180,24 @@ export function createBot({ cfg, map, nav, slot, seed = 1, avoid = null }) {
       }
 
       // 相手のスポーンのまわりへは、撃ち合いの横歩きや引っかかり直しでも入らない（道さがしだけでは、ここがすり抜ける）
-      if (avoid && !avoid[nav.cellOf(me.x, me.z)]) {
-        const len = Math.hypot(moveX, moveZ);
-        if (len > 0.01) {
-          const sx = (moveX / len) * bc.spawnAvoidLook, sz = (moveZ / len) * bc.spawnAvoidLook;
-          if (avoid[nav.cellOf(me.x + sx, me.z + sz)]) {
-            if (!avoid[nav.cellOf(me.x + sx, me.z)]) moveZ = 0;
-            else if (!avoid[nav.cellOf(me.x, me.z + sz)]) moveX = 0;
-            else { moveX = 0; moveZ = 0; }
+      if (avoid) {
+        const here = nav.cellOf(me.x, me.z);
+        if (avoid[here]) {
+          // 押されたり、角をかすめたりして中に入ってしまったら、いちばん近い外のマスへ出る
+          const out = nav.nearestFree(here, avoid);
+          const ox = nav.cx(out) - me.x, oz = nav.cz(out) - me.z, ol = Math.hypot(ox, oz) || 1;
+          moveX = ox / ol; moveZ = oz / ol;
+        } else {
+          const len = Math.hypot(moveX, moveZ);
+          if (len > 0.01) {
+            // 進む向きの少し先を、近く・中ほど・遠くの3点で見る（1点だけだと、印の角を飛びこえて見落とす）
+            const ux = moveX / len, uz = moveZ / len;
+            const into = (kx, kz) => AVOID_LOOK_STEPS.some((f) => avoid[nav.cellOf(me.x + ux * kx * bc.spawnAvoidLook * f, me.z + uz * kz * bc.spawnAvoidLook * f)]);
+            if (into(1, 1)) {
+              if (!into(1, 0)) moveZ = 0;
+              else if (!into(0, 1)) moveX = 0;
+              else { moveX = 0; moveZ = 0; }
+            }
           }
         }
       }

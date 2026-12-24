@@ -148,11 +148,14 @@ export function rayCylinder(o, d, x, z, r, y0, y1) {
   return best;
 }
 
-/** プレイヤーの当たりの形（体の円柱と頭の球、仕様書 §1.7）へのレイ。→ { t, head } か null */
-export function rayPlayer(o, d, px, py, pz, cfg) {
+/**
+ * プレイヤーの当たりの形（体の円柱と頭の球、仕様書 §1.7）へのレイ。→ { t, head } か null
+ * drop = しゃがみで下がっている量（m）。体の上端と頭の中心がそのぶん下がる
+ */
+export function rayPlayer(o, d, px, py, pz, cfg, drop = 0) {
   const hb = cfg.hitbox;
-  const tb = rayCylinder(o, d, px, pz, hb.bodyRadius, py, py + hb.bodyTop);
-  const th = raySphere(o, d, px, py + hb.headCenterY, pz, hb.headRadius);
+  const tb = rayCylinder(o, d, px, pz, hb.bodyRadius, py, py + hb.bodyTop - drop);
+  const th = raySphere(o, d, px, py + hb.headCenterY - drop, pz, hb.headRadius);
   if (tb < 0 && th < 0) return null;
   if (th >= 0 && (tb < 0 || th <= tb)) return { t: th, head: true };
   return { t: tb, head: false };

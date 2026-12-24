@@ -137,6 +137,7 @@ export const input = {
       if (mouseFire || keys.KeyF || fireLatch) buttons |= BTN.FIRE;
       if (mouseAds) buttons |= BTN.ADS;
       if (keys.KeyR) buttons |= BTN.RELOAD;
+      if (keys.KeyC) buttons |= BTN.CROUCH;   // Ctrl は使わない（Ctrl+W でタブが閉じてしまうため）
     }
     jumpLatch = false; fireLatch = false;
     return {

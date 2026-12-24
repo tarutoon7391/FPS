@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cfg from '../../shared/config.js';
-import { BTN, SEV } from '../../shared/constants.js';
-import { createPlayer, spawn, step, pack, unpack } from '../../shared/sim.js';
+import { BTN, FLAG, SEV } from '../../shared/constants.js';
+import { createPlayer, spawn, step, pack, unpack, flagsOf, eyeHeightOf, crouchDrop } from '../../shared/sim.js';
 import arena1 from '../../shared/maps/arena1.js';
 
 const flat = { id: 'flat', bounds: { x0: -50, x1: 50, z0: -50, z1: 50 }, solids: [], spawns: { A: [], B: [] } };
@@ -151,4 +151,43 @@ test('arena1 は点対称で、スポーン点は各5つ。相手のスポーン
     step(p, inp(1), arena1, cfg);
     assert.ok(Math.abs(p.x - s.x) < 1e-9 && Math.abs(p.z - s.z) < 1e-9 && p.y === 0);
   }
+});
+
+test('しゃがみ: 押している間だけ。crouchTicks かけて目と体が下がり、遅くなり、ダッシュできず、弾がばらけにくい', () => {
+  const pc = cfg.player, w = cfg.weapons.rifle;
+  const p = fresh();
+  assert.equal(eyeHeightOf(p, cfg), pc.eyeHeight);
+  // 半分のところでは、目の高さも半分だけ下がっている
+  run(p, flat, pc.crouchTicks / 2, (i) => inp(i, { buttons: BTN.CROUCH }));
+  assert.equal(p.crouch, true);
+  assert.ok(Math.abs(p.duck - 0.5) < 1e-9);
+  assert.ok(Math.abs(eyeHeightOf(p, cfg) - (pc.eyeHeight - crouchDrop(cfg) / 2)) < 1e-9);
+  run(p, flat, pc.crouchTicks, (i) => inp(100 + i, { buttons: BTN.CROUCH }));
+  assert.equal(p.duck, 1);
+  assert.ok(Math.abs(eyeHeightOf(p, cfg) - pc.crouchEyeHeight) < 1e-9);
+  assert.ok((flagsOf(p) & FLAG.CROUCH) !== 0);
+  // しゃがみ歩きは遅い。ダッシュのボタンは効かない
+  run(p, flat, 120, (i) => inp(200 + i, { mz: 1, buttons: BTN.CROUCH | BTN.SPRINT }));
+  assert.ok(Math.abs(Math.hypot(p.vx, p.vz) - pc.walkSpeed * pc.crouchSpeedMul) < 0.01);
+  assert.equal(p.sprinting, false);
+  // 弾の出どころは下がった目の高さ。状態は pack / unpack で保たれる
+  const evs = step(p, inp(999, { buttons: BTN.CROUCH | BTN.FIRE }), flat, cfg);
+  const fire = evs.find((e) => e.k === SEV.FIRE);
+  assert.ok(Math.abs(fire.o[1] - (p.y + pc.crouchEyeHeight)) < 1e-9);
+  const q = unpack(pack(p), createPlayer(cfg, 0));
+  assert.equal(q.duck, 1); assert.equal(q.crouch, true);
+  // 離すと crouchTicks で立つ
+  run(p, flat, pc.crouchTicks, (i) => inp(2000 + i));
+  assert.equal(p.duck, 0); assert.equal(p.crouch, false);
+  // ばらけ: しゃがみきって撃つと、立って撃つより狙いからのずれが小さい（同じ slot・同じ seq なので比べられる）
+  const off = (crouched) => {
+    const a = fresh();
+    if (crouched) run(a, flat, pc.crouchTicks, (i) => inp(i, { buttons: BTN.CROUCH }));
+    else run(a, flat, pc.crouchTicks, (i) => inp(i));
+    const d = step(a, inp(500, { buttons: BTN.FIRE | (crouched ? BTN.CROUCH : 0) }), flat, cfg).find((e) => e.k === SEV.FIRE).d[0];
+    return Math.atan2(Math.hypot(d[0], d[1]), -d[2]);     // yaw 0・pitch 0 の前は (0, 0, -1)
+  };
+  const stand = off(false), duck = off(true);
+  assert.ok(stand > 0 && stand <= w.spreadDeg * Math.PI / 180 + 1e-9);
+  assert.ok(Math.abs(duck - stand * pc.crouchSpreadMul) < 1e-6, `立ち ${stand} しゃがみ ${duck}`);
 });

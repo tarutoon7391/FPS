@@ -9,6 +9,7 @@ export function createPlayer(cfg, slot) {
   return {
     slot, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0,
     onGround: true, sprinting: false, ads: false,
+    crouch: false, duck: 0,          // duck = しゃがみの度合い（0 = 立ち、1 = しゃがみきった）
     hp: 0, dead: true,
     ammo: cfg.weapons[WEAPON_ID].mag, shotReadyAt: 0, reloadEndAt: 0,
     pt: 0,
@@ -21,10 +22,17 @@ export function spawn(player, cfg, point) {
   player.vx = 0; player.vy = 0; player.vz = 0;
   player.yaw = point.yaw; player.pitch = 0;
   player.onGround = true; player.sprinting = false; player.ads = false;
+  player.crouch = false; player.duck = 0;
   player.hp = cfg.player.hpMax; player.dead = false;
   player.ammo = cfg.weapons[WEAPON_ID].mag;
   player.shotReadyAt = 0; player.reloadEndAt = 0;
 }
+
+/** しゃがみきったときに、目と当たりの形が下がる量（m） */
+export function crouchDrop(cfg) { return cfg.player.eyeHeight - cfg.player.crouchEyeHeight; }
+
+/** 今の目の高さ（足もとから。しゃがみの度合いで下がる） */
+export function eyeHeightOf(p, cfg) { return cfg.player.eyeHeight - crouchDrop(cfg) * (p.duck || 0); }
 
 /**
  * 入力1個ぶん進める。player を書きかえ、出来事の配列を返す。
@@ -56,9 +64,14 @@ export function step(player, input, map, cfg) {
   if (il > 1) { ix /= il; iz /= il; }
   const fire = (btn & BTN.FIRE) !== 0;
   p.ads = (btn & BTN.ADS) !== 0;
-  p.sprinting = (btn & BTN.SPRINT) !== 0 && iz > 0.5 && !fire && !p.ads;
+  // しゃがみ: ボタンを押している間。度合い（duck）は crouchTicks かけて動く
+  p.crouch = (btn & BTN.CROUCH) !== 0;
+  const dStep = 1 / pc.crouchTicks;
+  p.duck = p.crouch ? Math.min(1, p.duck + dStep) : Math.max(0, p.duck - dStep);
+  p.sprinting = (btn & BTN.SPRINT) !== 0 && iz > 0.5 && !fire && !p.ads && !p.crouch;
   let spd = p.sprinting ? pc.sprintSpeed : pc.walkSpeed;
   if (p.ads) spd *= pc.adsSpeedMul;
+  if (p.crouch && p.onGround) spd *= pc.crouchSpeedMul;
   const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
   const wx = cy * ix - sy * iz, wz = -sy * ix - cy * iz;
   const k = 1 - Math.exp(-(p.onGround ? pc.groundAccel : pc.airAccel) * dt);
@@ -71,7 +84,7 @@ export function step(player, input, map, cfg) {
   p.vy -= pc.gravity * dt;
 
   // 4. 当たりと着地（速いときは動きを分けて、壁抜けを防ぐ）
-  const H = pc.height, R = pc.radius;
+  const H = pc.height - (pc.height - pc.crouchHeight) * p.duck, R = pc.radius;
   const sp = Math.hypot(p.vx, p.vz);
   const steps = Math.max(1, Math.ceil(Math.max(sp, Math.abs(p.vy)) * dt / pc.subStepDistance));
   const sdt = dt / steps;
@@ -111,10 +124,11 @@ export function step(player, input, map, cfg) {
         if (p.pt >= p.shotReadyAt) {
           p.ammo -= 1;
           p.shotReadyAt = p.pt + w.cooldownTicks;
-          const spread = p.ads ? w.adsSpreadDeg : w.spreadDeg;
+          let spread = p.ads ? w.adsSpreadDeg : w.spreadDeg;
+          if (p.duck >= 1 && p.onGround) spread *= pc.crouchSpreadMul;
           const d = [];
           for (let i = 0; i < w.pellets; i++) d.push(spreadDir(p.yaw, p.pitch, spread, p.slot, input.seq, i));
-          events.push({ k: SEV.FIRE, seq: input.seq, o: [p.x, p.y + pc.eyeHeight, p.z], d });
+          events.push({ k: SEV.FIRE, seq: input.seq, o: [p.x, p.y + eyeHeightOf(p, cfg), p.z], d });
         }
       } else {
         p.reloadEndAt = p.pt + w.reloadTicks;
@@ -131,16 +145,16 @@ export function step(player, input, map, cfg) {
 /** プレイヤーのフラグ（FLAG の和） */
 export function flagsOf(p) {
   return (p.onGround ? FLAG.ON_GROUND : 0) | (p.sprinting ? FLAG.SPRINT : 0) | (p.ads ? FLAG.ADS : 0) |
-         (p.dead ? FLAG.DEAD : 0) | (p.reloadEndAt > 0 ? FLAG.RELOADING : 0);
+         (p.dead ? FLAG.DEAD : 0) | (p.reloadEndAt > 0 ? FLAG.RELOADING : 0) | (p.crouch ? FLAG.CROUCH : 0);
 }
 
 /**
- * → [x, y, z, vx, vy, vz, yaw, pitch, flags, hp, ammo, shotReadyAt, reloadEndAt, pt]
+ * → [x, y, z, vx, vy, vz, yaw, pitch, flags, hp, ammo, shotReadyAt, reloadEndAt, pt, duck]
  * 丸めない。丸めると、着地や段差のきわで予測とサーバーが1ティックだけ食い違うことがある。
  */
 export function pack(p) {
   return [p.x, p.y, p.z, p.vx, p.vy, p.vz, p.yaw, p.pitch,
-          flagsOf(p), p.hp, p.ammo, p.shotReadyAt, p.reloadEndAt, p.pt];
+          flagsOf(p), p.hp, p.ammo, p.shotReadyAt, p.reloadEndAt, p.pt, p.duck];
 }
 
 /** pack の配列を player へ書き戻す */
@@ -149,8 +163,8 @@ export function unpack(a, p) {
   p.yaw = a[6]; p.pitch = a[7];
   const f = a[8];
   p.onGround = (f & FLAG.ON_GROUND) !== 0; p.sprinting = (f & FLAG.SPRINT) !== 0;
-  p.ads = (f & FLAG.ADS) !== 0; p.dead = (f & FLAG.DEAD) !== 0;
-  p.hp = a[9]; p.ammo = a[10]; p.shotReadyAt = a[11]; p.reloadEndAt = a[12]; p.pt = a[13];
+  p.ads = (f & FLAG.ADS) !== 0; p.dead = (f & FLAG.DEAD) !== 0; p.crouch = (f & FLAG.CROUCH) !== 0;
+  p.hp = a[9]; p.ammo = a[10]; p.shotReadyAt = a[11]; p.reloadEndAt = a[12]; p.pt = a[13]; p.duck = a[14] || 0;
   return p;
 }
 

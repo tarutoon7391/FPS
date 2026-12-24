@@ -1,10 +1,11 @@
 // 射撃の判定（docs/02_仕様書.md §3.6）。即着弾。相手を「撃った人が見ていたティック」まで巻き戻して当てる。
 import { GEV, WEAPON_ID } from '../../shared/constants.js';
 import { raycastWorld, rayPlayer } from '../../shared/collide.js';
+import { crouchDrop } from '../../shared/sim.js';
 import { sampleAt } from './history.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
-const tmp = { x: 0, y: 0, z: 0 };
+const tmp = { x: 0, y: 0, z: 0, duck: 0 };
 
 /**
  * 弾1発を判定する。出来事（shot・hit）を events へ足し、倒したら hooks.onKill を呼ぶ。
@@ -27,12 +28,13 @@ export function resolveShot(g, shooter, o, d, viewTick) {
   const vt = viewTick < lo ? lo : viewTick > tick ? tick : viewTick;
 
   let target = null, head = false;
+  const drop = crouchDrop(cfg);
   for (const pl of players.values()) {
     if (pl === shooter || pl.team === shooter.team) continue;   // 自分と味方には当たらない
     if (pl.p.dead) continue;                                     // 今倒れている人には当たらない
     const pos = sampleAt(pl.hist, vt, tick, pl.p, tmp);
     if (!pos) continue;                                          // そのとき倒れていた・居なかった
-    const hit = rayPlayer(o, d, pos.x, pos.y, pos.z, cfg);
+    const hit = rayPlayer(o, d, pos.x, pos.y, pos.z, cfg, drop * pos.duck);   // しゃがんでいたぶん、当たりの形を下げる
     if (hit && hit.t < bestT) { bestT = hit.t; target = pl; head = hit.head; }
   }
 

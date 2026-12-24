@@ -141,7 +141,7 @@ test('入室 → 開始 → 撃ち合い → 決着 → ロビー', async () => 
   assert.ok(ping.t > 0, '試合中は今のティックが返る');
   const s = c1.lastSnap;
   assert.deepEqual(Object.keys(s).sort(), ['a', 'me', 'o', 'r', 's', 't']);
-  assert.equal(s.me.length, 14);
+  assert.equal(s.me.length, 15);
   assert.equal(s.o.length, 3);
   assert.ok(s.a > 0, '入力が処理されている');
   // 開始のとき、全員ぶんの spawn が届く

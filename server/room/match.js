@@ -97,7 +97,7 @@ function driveBots(room) {
   const byTeam = { [TEAM.A]: [], [TEAM.B]: [] };
   for (const mem of room.members.values()) {
     const p = game.getPlayer(mem.slot);
-    if (p) byTeam[mem.team].push({ slot: mem.slot, x: p.x, y: p.y, z: p.z, dead: p.dead });
+    if (p) byTeam[mem.team].push({ slot: mem.slot, x: p.x, y: p.y, z: p.z, duck: p.duck, dead: p.dead });
   }
   for (const [id, brain] of m.brains) {
     const mem = room.members.get(id);

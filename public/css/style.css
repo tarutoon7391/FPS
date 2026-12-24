@@ -183,7 +183,7 @@ kbd {
 #crosshair i:nth-child(2) { left: -1px; top: 5px; width: 2px; height: 8px; }
 #crosshair i:nth-child(3) { left: -13px; top: -1px; width: 8px; height: 2px; }
 #crosshair i:nth-child(4) { left: 5px; top: -1px; width: 8px; height: 2px; }
-#crosshair.dead { opacity: 0; }
+#crosshair.dead, #crosshair.ads { opacity: 0; }
 
 #hitmarker { opacity: 0; color: #fff; }
 #hitmarker.head { color: var(--accent); }

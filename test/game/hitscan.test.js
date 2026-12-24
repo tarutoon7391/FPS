@@ -159,7 +159,7 @@ test('状態（snapshotFor）の形と、抜けた人の扱い', () => {
   const snap = game.snapshotFor(0);
   assert.deepEqual(Object.keys(snap).sort(), ['a', 'me', 'o']);
   assert.equal(snap.a, 1);
-  assert.equal(snap.me.length, 14);
+  assert.equal(snap.me.length, 15);
   assert.equal(snap.me[0], 1.23456, '自分の状態は丸めない（予測とぴったり合わせるため）');
   assert.deepEqual(snap.o.map((o) => o[0]), [3, 5]);
   assert.deepEqual(snap.o[0], [3, -3, 0, 4.57, 1.235, -0.543, FLAG.ON_GROUND], 'ほかの人は座標2けた・角度3けた');
@@ -170,4 +170,29 @@ test('状態（snapshotFor）の形と、抜けた人の扱い', () => {
   game.pushInputs(3, [[1, 0, 0, 0, 0, 0, 0]]);   // 居ない人の入力は捨てるだけ
   game.step();
   assert.equal(game.tick, 2);
+});
+
+test('しゃがみ: 当たりの形が下がる。立っていれば当たる高さの弾が、しゃがんだ相手の頭の上を抜ける', () => {
+  const shotAt = (crouch, y) => {
+    const s = setup([{ slot: 0, team: TEAM.A, x: 0, z: 0 }, { slot: 1, team: TEAM.B, x: 0, z: -15 }]);
+    const { game, send, cfg } = s;
+    for (let i = 0; i < cfg.player.crouchTicks + 2; i++) { send(0); send(1, { buttons: crouch ? BTN.CROUCH : 0 }); game.step(); }
+    game.drainEvents();
+    const t = game.getPlayer(1);
+    send(0, { ...aimAt(eyeOf(game.getPlayer(0)), { x: t.x, y, z: t.z }), buttons: BTN.FIRE, viewTick: game.tick });
+    send(1, { buttons: crouch ? BTN.CROUCH : 0 });
+    game.step();
+    return { hit: game.drainEvents().find((e) => e.k === GEV.HIT) || null, s };
+  };
+  // 立っている相手: 頭の高さ（1.60）は頭、胸の高さ（1.2）は体
+  assert.equal(shotAt(false, 1.6).hit.head, 1);
+  assert.equal(shotAt(false, 1.2).hit.head, 0);
+  // しゃがんだ相手: 立ち姿の頭の高さは抜ける。下がった頭（1.60 − 0.5）に当たる。体の上端も下がる
+  const r = shotAt(true, 1.6);
+  assert.equal(r.hit, null);
+  const drop = r.s.cfg.player.eyeHeight - r.s.cfg.player.crouchEyeHeight;
+  assert.equal(shotAt(true, r.s.cfg.hitbox.headCenterY - drop).hit.head, 1);
+  assert.equal(shotAt(true, 0.6).hit.head, 0);
+  // 他人へ送る状態にも、しゃがみのフラグが乗る
+  assert.ok((r.s.game.snapshotFor(0).o[0][6] & FLAG.CROUCH) !== 0);
 });
