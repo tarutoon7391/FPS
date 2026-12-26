@@ -11,6 +11,7 @@ import { gfx, initScene, initSvgFallback, SVG_WANTED, FOV_BASE } from './scene.j
 import { updateSky } from './sky.js';
 import { input, initInput } from './input.js';
 import { buildMapMesh } from './mapMesh.js';
+import { setupSunShadow } from './stage.js';
 import { initAvatars, updateAvatars, flashAvatar, getMuzzleWorld, kickAvatar } from './avatars.js';
 import { initViewmodel, updateViewmodel, vmFire, vmReloadStart, vmReloadEnd, vmReset, vmSetTeam, vmSetLook, vmMuzzle, vmEjectPort } from './viewmodel.js';
 import { initFx, updateFx, clearFx, addTracer, addSparks, addFlash, addLight, addImpact, addHitFx, addShell } from './fx.js';
@@ -75,6 +76,7 @@ function ensureMap() {
   map = m; mapId = id;
   mapGroup = buildMapMesh(m);
   gfx.scene.add(mapGroup);
+  if (mapGroup.userData.shadows) setupSunShadow(gfx, m);
 }
 
 // ---- カメラ

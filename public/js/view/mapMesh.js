@@ -1,6 +1,7 @@
 // マップ（shared/maps の solids と床）をメッシュにする。
 import * as THREE from 'three';
 import { TEAM_CSS } from './colors.js';
+import { buildStage, stageStyleFromUrl } from './stage.js';
 
 // ---- 見た目だけの数値
 const COLOR_WALL = 0x596273;       // 外周
@@ -18,6 +19,7 @@ const FLOOR_GRID_BOLD = 'rgba(20, 24, 30, 0.40)';
 const GRID_STEP_M = 2;
 const HIGH_MIN_Y = 2.5;            // これ以上の高さは「高い箱」
 const STAIR_MAX_Y = 1.7;           // 壁ぎわでこれ以下の高さは「階段」
+const SVG_MODE = typeof location !== 'undefined' && /[?&]svg\b/.test(location.search || '');
 
 function makeFloorTexture(map) {
   const b = map.bounds, w = b.x1 - b.x0, d = b.z1 - b.z0;
@@ -59,6 +61,9 @@ function classify(s, b) {
 
 /** マップのメッシュ一式を作る。→ THREE.Group（userData.dispose() で片づける） */
 export function buildMapMesh(map) {
+  // 確認用: ?stage=名前 で、リアル寄りの見た目の候補にする（?svg の簡易描画では使わない）
+  const stage = SVG_MODE ? null : stageStyleFromUrl();
+  if (stage) return buildStage(map, stage);
   const group = new THREE.Group();
   const b = map.bounds;
   const mats = {
