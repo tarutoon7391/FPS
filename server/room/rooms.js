@@ -1,5 +1,5 @@
 // 部屋の管理（docs/02_仕様書.md §1.1・§1.2・§5.2）。部屋と試合はメモリに持つ。
-import { EV, ERR, PHASE, LOOK_DEFAULT } from '../../shared/constants.js';
+import { EV, ERR, PHASE, LOOK_DEFAULT, LOOK_STAGE_DEFAULT } from '../../shared/constants.js';
 import { getMap, DEFAULT_MAP_ID } from '../../shared/maps/index.js';
 import { fail } from '../io.js';
 import { pickTeam, teamHasRoom, countTeams } from './teams.js';
@@ -10,6 +10,7 @@ class Room {
     this.code = code;
     this.teamSize = teamSize;   // 1チームの人数（1〜cfg.room.teamMax。ホストがロビーで変える）
     this.fillBots = false;      // 試合のあいだ、空きを CPU で埋めるか
+    this.stage = LOOK_STAGE_DEFAULT;   // ステージの見た目（ホストがロビーで変える。形と当たりは同じ）
     this.botSeq = 0;            // CPU につける番号
     this.phase = PHASE.LOBBY;
     this.hostId = null;
@@ -54,7 +55,7 @@ class Room {
         ? { id: m.id, slot: m.slot, name: m.name, team: m.team, body: m.body, gun: m.gun, bot: true }
         : { id: m.id, slot: m.slot, name: m.name, team: m.team, body: m.body, gun: m.gun })),
       score: [this.score[0], this.score[1]],
-      teamSize: this.teamSize, fillBots: this.fillBots,
+      teamSize: this.teamSize, fillBots: this.fillBots, stage: this.stage,
     };
   }
 }
@@ -180,8 +181,8 @@ export function createRoomManager({ io, cfg, createGame, map }) {
       return { ok: true };
     },
 
-    /** `room:config`。ホストがロビーで、1チームの人数と「空きを CPU で埋める」を変える */
-    setConfig(socketId, { teamSize, fillBots }) {
+    /** `room:config`。ホストがロビーで、1チームの人数・「空きを CPU で埋める」・ステージの見た目を変える */
+    setConfig(socketId, { teamSize, fillBots, stage }) {
       const room = bySocket.get(socketId);
       if (!room) return fail(ERR.NOT_IN_ROOM);
       if (room.hostId !== socketId) return fail(ERR.NOT_HOST);
@@ -193,6 +194,7 @@ export function createRoomManager({ io, cfg, createGame, map }) {
         room.teamSize = teamSize;
       }
       if (fillBots !== undefined) room.fillBots = fillBots;
+      if (stage !== undefined) room.stage = stage;
       broadcastState(room);
       return { ok: true };
     },

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cfg from '../../shared/config.js';
-import { BTN, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../../shared/constants.js';
+import { BTN, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT, LOOK_STAGE } from '../../shared/constants.js';
 import * as v from '../../server/util/validate.js';
 import { createRateLimiter } from '../../server/util/rateLimit.js';
 
@@ -81,4 +81,15 @@ test('見た目: 決まった名前だけ受け取る。無ければ既定、知
   assert.equal(v.lookPayload(null), null);
   assert.equal(v.lookPayload({ body: '<script>' }), null);
   assert.equal(v.lookPayload({ gun: LOOK_GUN.TAN, body: 'x' }), null);
+});
+
+test('部屋の設定: 人数・CPU・ステージのどれか1つだけでも受け取る。知らないステージは弾く', () => {
+  assert.deepEqual(v.configPayload({ teamSize: 3 }, cfg), { teamSize: 3 });
+  assert.deepEqual(v.configPayload({ fillBots: true }, cfg), { fillBots: true });
+  assert.deepEqual(v.configPayload({ stage: LOOK_STAGE.CITY }, cfg), { stage: LOOK_STAGE.CITY });
+  assert.deepEqual(v.configPayload({ teamSize: 2, stage: LOOK_STAGE.DESERT }, cfg), { teamSize: 2, stage: LOOK_STAGE.DESERT });
+  assert.equal(v.configPayload({ stage: 'moon' }, cfg), null);
+  assert.equal(v.configPayload({ stage: 1 }, cfg), null);
+  assert.equal(v.configPayload({ teamSize: 0 }, cfg), null);
+  assert.equal(v.configPayload({}, cfg), null);
 });

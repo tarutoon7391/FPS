@@ -1,7 +1,7 @@
 // 部屋: 入退室・満員・チーム分け・ホスト引き継ぎ・開始（docs/02_仕様書.md §1.1〜§1.3、§9）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EV, ERR, PHASE, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../../shared/constants.js';
+import { EV, ERR, PHASE, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT, LOOK_STAGE, LOOK_STAGE_DEFAULT } from '../../shared/constants.js';
 import { setup } from './helpers.js';
 
 test('部屋を作る: コードは4文字、作った人がホストで A の slot 0', () => {
@@ -89,6 +89,23 @@ test('見た目: 入るときに決められる。変えられるのはロビー
     assert.ok(Object.values(LOOK_BODY).includes(b.body), 'CPU の人の見た目');
     assert.ok(Object.values(LOOK_GUN).includes(b.gun), 'CPU の銃の見た目');
   }
+});
+
+test('ステージの見た目: 部屋ごと。変えられるのはホストだけ、ロビーの間だけ', () => {
+  const { rooms, io } = setup();
+  const r = rooms.create('s0', 'P0');
+  assert.equal(r.room.stage, LOOK_STAGE_DEFAULT, '初めは既定');
+  rooms.join('s1', r.room.code, 'P1');
+  io.clear();
+  assert.deepEqual(rooms.setConfig('s1', { stage: LOOK_STAGE.CITY }), { ok: false, code: ERR.NOT_HOST });
+  assert.deepEqual(rooms.setConfig('s0', { stage: LOOK_STAGE.CITY }), { ok: true });
+  const sent = io.take('s1', EV.ROOM_STATE);
+  assert.equal(sent.length, 1, 'ほかの人へ room:state');
+  assert.equal(sent[0].data.stage, LOOK_STAGE.CITY);
+  assert.equal(sent[0].data.teamSize, r.room.teamSize, 'ほかの設定は変わらない');
+  rooms.start('s0');
+  assert.deepEqual(rooms.setConfig('s0', { stage: LOOK_STAGE.DESERT }), { ok: false, code: ERR.BAD_PHASE });
+  assert.equal(rooms.roomOf('s0').state().stage, LOOK_STAGE.CITY, '試合中は変わらない');
 });
 
 test('退室: ホストは一番古くからいる人が引き継ぐ。空いた slot は次の人が使う。全員抜けたら部屋を消す', () => {

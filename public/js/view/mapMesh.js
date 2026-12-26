@@ -1,7 +1,7 @@
 // マップ（shared/maps の solids と床）をメッシュにする。
 import * as THREE from 'three';
 import { TEAM_CSS } from './colors.js';
-import { buildStage, stageStyleFromUrl } from './stage.js';
+import { buildStage, STAGE_PLAIN } from './stage.js';
 
 // ---- 見た目だけの数値
 const COLOR_WALL = 0x596273;       // 外周
@@ -59,11 +59,10 @@ function classify(s, b) {
   return s.y1 >= HIGH_MIN_Y ? 'high' : 'low';
 }
 
-/** マップのメッシュ一式を作る。→ THREE.Group（userData.dispose() で片づける） */
-export function buildMapMesh(map) {
-  // 確認用: ?stage=名前 で、リアル寄りの見た目の候補にする（?svg の簡易描画では使わない）
-  const stage = SVG_MODE ? null : stageStyleFromUrl();
-  if (stage) return buildStage(map, stage);
+/** マップのメッシュ一式を作る。→ THREE.Group（userData.dispose() で片づける。影をつける見た目なら userData.shadows が true） */
+export function buildMapMesh(map, stage) {
+  // stage = ステージの見た目の名前（§1.11）。plain と、?svg の簡易描画では、色を塗っただけの箱で作る
+  if (stage && stage !== STAGE_PLAIN && !SVG_MODE) return buildStage(map, stage);
   const group = new THREE.Group();
   const b = map.bounds;
   const mats = {

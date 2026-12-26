@@ -266,6 +266,8 @@ function createRealAvatar(p, lk) {
     gunPts: REAL_GUN_PTS,
     ...avatarState(p),
   };
+  // ステージの物の影に入ったら暗くなる（影を落とすのはステージの動かない物だけ。人の足もとは丸い影のまま）
+  group.traverse((o) => { if (o.isMesh && o !== shadow) o.receiveShadow = true; });
   scene.add(group);
   avatars.set(p.slot, a);
   return a;

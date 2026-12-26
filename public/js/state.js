@@ -4,7 +4,7 @@
 /** 画面と試合の状態 */
 export const state = {
   screen: 'title',        // 'title' | 'lobby' | 'game' | 'result'
-  room: null,             // RoomState（{ code, phase, hostId, members: [{ id, slot, name, team, body, gun, bot? }], score, teamSize, fillBots }）か null
+  room: null,             // RoomState（{ code, phase, hostId, members: [{ id, slot, name, team, body, gun, bot? }], score, teamSize, fillBots, stage }）か null
   you: null,              // { id, slot, team, body, gun } か null（body・gun は自分の見た目）
   me: null,               // 予測ずみの自分。Player（shared/sim.js）に rx, ry, rz（描画用のなめらかな位置）を足したもの
   players: new Map(),     // Map<slot, { slot, name, team, body, gun, x, y, z, yaw, pitch, flags }>（補間ずみ。自分は入らない）
@@ -57,7 +57,7 @@ export const actions = {
   setTeam: notReady,      // (team)
   startMatch: notReady,   // ()
   setLook: notReady,      // ({ body?, gun? })。自分の見た目（人と銃）を変える。ロビーの間だけ
-  setConfig: notReady,    // ({ teamSize?, fillBots? })。ホストがロビーで、1チームの人数と「空きを CPU で埋める」を変える
+  setConfig: notReady,    // ({ teamSize?, fillBots?, stage? })。ホストがロビーで、1チームの人数・「空きを CPU で埋める」・ステージの見た目を変える
 };
 
 /** 設定の置き場所（ui が書き、view が読む） */

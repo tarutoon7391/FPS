@@ -1,7 +1,7 @@
 // 画面から呼ぶ操作（docs/02_仕様書.md §6.3）。どれも Promise<{ ok, code? }> を返す。
 import { EV } from '../../../shared/constants.js';
 import { actions } from '../state.js';
-import { loadLook, saveLook, cleanLook } from '../look.js';
+import { loadLook, saveLook, cleanLook, loadStage, saveStage } from '../look.js';
 
 const ACK_TIMEOUT_MS = 6000;
 
@@ -25,7 +25,12 @@ export function request(socket, ev, data) {
 export function installActions(socket, hooks) {
   actions.createRoom = async (name) => {
     const res = await request(socket, EV.ROOM_CREATE, { name: String(name ?? ''), look: loadLook() });
-    if (res.ok) hooks.onJoined(res);
+    if (res.ok) {
+      hooks.onJoined(res);
+      // 前に選んだステージの見た目を、新しい部屋にも使う（通らなくても、部屋は既定のまま使える）
+      const stage = loadStage();
+      if (res.room && res.room.stage !== stage) request(socket, EV.ROOM_CONFIG, { stage }).catch(() => {});
+    }
     return { ok: !!res.ok, code: res.code };
   };
   actions.joinRoom = async (code, name) => {
@@ -53,7 +58,9 @@ export function installActions(socket, hooks) {
     const data = {};
     if (patch && patch.teamSize !== undefined) data.teamSize = Number(patch.teamSize);
     if (patch && patch.fillBots !== undefined) data.fillBots = !!patch.fillBots;
+    if (patch && patch.stage !== undefined) data.stage = String(patch.stage);
     const res = await request(socket, EV.ROOM_CONFIG, data);
+    if (res.ok && data.stage !== undefined) saveStage(data.stage);     // 次に部屋を作るときのために覚えておく
     return { ok: !!res.ok, code: res.code };
   };
   actions.startMatch = async () => {

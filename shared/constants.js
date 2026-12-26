@@ -26,5 +26,8 @@ export const SEV = { JUMP: 'jump', LAND: 'land', FIRE: 'fire', RELOAD_START: 're
 export const LOOK_BODY = { FIELD: 'field', BLACK: 'black', TEAM: 'team' };
 export const LOOK_GUN = { CARBINE: 'carbine', TAN: 'tan', WOOD: 'wood' };
 export const LOOK_DEFAULT = { body: LOOK_BODY.FIELD, gun: LOOK_GUN.CARBINE };
+// ステージの見た目。部屋ごとにホストが選ぶ。形と当たりは変わらない（§1.11）
+export const LOOK_STAGE = { YARD: 'yard', DESERT: 'desert', CITY: 'city' };
+export const LOOK_STAGE_DEFAULT = LOOK_STAGE.YARD;
 // 段階1で持てる武器は1つだけ
 export const WEAPON_ID = 'rifle';

@@ -11,7 +11,8 @@ import { gfx, initScene, initSvgFallback, SVG_WANTED, FOV_BASE } from './scene.j
 import { updateSky } from './sky.js';
 import { input, initInput } from './input.js';
 import { buildMapMesh } from './mapMesh.js';
-import { setupSunShadow } from './stage.js';
+import { setupSunShadow, stageStyleFromUrl } from './stage.js';
+import { loadStage } from '../look.js';
 import { initAvatars, updateAvatars, flashAvatar, getMuzzleWorld, kickAvatar } from './avatars.js';
 import { initViewmodel, updateViewmodel, vmFire, vmReloadStart, vmReloadEnd, vmReset, vmSetTeam, vmSetLook, vmMuzzle, vmEjectPort } from './viewmodel.js';
 import { initFx, updateFx, clearFx, addTracer, addSparks, addFlash, addLight, addImpact, addHitFx, addShell } from './fx.js';
@@ -54,7 +55,8 @@ const pc = cfg.player;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 
-let mapGroup = null, mapId = null, map = null;
+let mapGroup = null, mapId = null, map = null, stageName = null;
+const URL_STAGE = stageStyleFromUrl();      // 自分の画面だけの上書き（?stage=名前）
 let orbitT = 0;
 let adsF = 0, sprintF = 0;
 let eyeH = pc.eyeHeight, roll = 0;
@@ -69,12 +71,14 @@ const mySlot = () => (state.you ? state.you.slot : -1);
 
 function ensureMap() {
   const id = (state.match && state.match.mapId) || DEFAULT_MAP_ID;
-  if (id === mapId) return;
+  // ステージの見た目: 部屋の設定（ホストが選ぶ）。部屋に入る前は、前に選んだもの
+  const stage = URL_STAGE || (state.room && state.room.stage) || loadStage();
+  if (id === mapId && stage === stageName) return;
   const m = getMap(id) || getMap(DEFAULT_MAP_ID);
   if (!m) return;
   if (mapGroup) { gfx.scene.remove(mapGroup); mapGroup.userData.dispose(); }
-  map = m; mapId = id;
-  mapGroup = buildMapMesh(m);
+  map = m; mapId = id; stageName = stage;
+  mapGroup = buildMapMesh(m, stage);
   gfx.scene.add(mapGroup);
   if (mapGroup.userData.shadows) setupSunShadow(gfx, m);
 }

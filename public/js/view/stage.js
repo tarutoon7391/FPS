@@ -1,6 +1,7 @@
 // ステージの見た目（リアル寄りの候補）。形（当たり）は shared/maps のまま変えない。
 // 箱と柱に絵を貼り、地面の印・ふちの影・囲いの外の景色を足すだけ。ゲームの決まりには関わらない。
 import * as THREE from 'three';
+import { LOOK_STAGE } from '../../../shared/constants.js';
 import { TEAM_CSS } from './colors.js';
 import * as T from './stageTex.js';
 
@@ -20,17 +21,17 @@ const SHADOW_BIAS = -0.0004, SHADOW_NORMAL_BIAS = 0.04;
 const LOW_ZONE_RX = 50, LOW_ZONE_RZ = 41, LOW_ZONE_MAX_H = 9.5;
 const inLowZone = (x, z) => (x / LOW_ZONE_RX) ** 2 + (z / LOW_ZONE_RZ) ** 2 < 1;
 
-export const STAGE_STYLES = {
-  yard: { label: '港のコンテナ置き場' },
-  desert: { label: '砂漠の町' },
-  city: { label: '街の路地' },
-};
+/** 前の、色を塗っただけの箱のステージ（軽い。?stage=plain で自分の画面だけこれにできる） */
+export const STAGE_PLAIN = 'plain';
 
-/** URL の ?stage=名前（確認用）。無ければ null（今までの見た目） */
+/**
+ * URL の ?stage=名前。自分の画面だけ、部屋の設定より先にこの見た目で描く（見比べ用、重いとき用）。無ければ null
+ * 名前は LOOK_STAGE のどれかか、plain
+ */
 export function stageStyleFromUrl() {
   if (typeof location === 'undefined') return null;
   const m = /[?&]stage=([a-z]+)/.exec(location.search || '');
-  return m && STAGE_STYLES[m[1]] ? m[1] : null;
+  return m && (m[1] === STAGE_PLAIN || Object.values(LOOK_STAGE).includes(m[1])) ? m[1] : null;
 }
 
 // ---- 形の小道具
@@ -57,9 +58,47 @@ function boxGeo(w, h, d, o = {}) {
 /** 6面ぶんの材質（+x, -x, 上, 下, +z, -z） */
 const six = (side, top, f = {}) => [f.px || side, f.nx || side, top, top, f.pz || side, f.nz || side];
 
+/** 同じ材質の箱の面を、1つの形にまとめる（箱1個ずつ描くより、描く回数がずっと少ない） */
+class Batch {
+  constructor() { this.by = new Map(); }
+
+  /** geo = boxGeo() で作った箱（足したあと捨てる）。mats = 材質1つか、6面ぶんの並び。x, y, z は箱の中心 */
+  addBox(geo, mats, x, y, z) {
+    const pos = geo.attributes.position, nrm = geo.attributes.normal, uv = geo.attributes.uv, idx = geo.index;
+    for (let f = 0; f < 6; f++) {
+      const mat = Array.isArray(mats) ? mats[f] : mats;
+      let b = this.by.get(mat);
+      if (!b) { b = { pos: [], nrm: [], uv: [], idx: [] }; this.by.set(mat, b); }
+      const shift = b.pos.length / 3 - f * 4;
+      for (let i = f * 4; i < f * 4 + 4; i++) {
+        b.pos.push(pos.getX(i) + x, pos.getY(i) + y, pos.getZ(i) + z);
+        b.nrm.push(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
+        b.uv.push(uv.getX(i), uv.getY(i));
+      }
+      for (let i = f * 6; i < f * 6 + 6; i++) b.idx.push(idx.getX(i) + shift);
+    }
+    geo.dispose();
+  }
+
+  /** まとめた形を、材質ごとに1つのメッシュにして置く */
+  flush(B, shadow) {
+    for (const [mat, b] of this.by) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nrm, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+      g.setIndex(b.idx);
+      B.mesh(g, mat, 0, 0, 0, shadow);
+    }
+    this.by.clear();
+  }
+}
+
 class Build {
   constructor(map) {
     this.map = map; this.group = new THREE.Group(); this.trash = new Set(); this.R = T.rng(20261227);
+    this.solid = new Batch();      // マップの箱（影を落とし、影を受ける）
+    this.back = new Batch();       // 囲いの外の飾り（影は無し）
   }
 
   mat(tex, o) { const m = T.toMaterial(tex, o); this.trash.add(m); for (const t of m.userData.textures) this.trash.add(t); return m; }
@@ -77,11 +116,14 @@ class Build {
 
   /** マップの箱（solid）を、そのままの大きさで置く */
   box(s, mats, o) {
-    return this.mesh(boxGeo(s.x1 - s.x0, s.y1 - s.y0, s.z1 - s.z0, o), mats, (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
+    this.solid.addBox(boxGeo(s.x1 - s.x0, s.y1 - s.y0, s.z1 - s.z0, o), mats, (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
   }
 
+  /** マップの箱に重ねる小さな飾りの箱（影あり）。x, y, z は中心 */
+  trim(w, h, d, mats, x, y, z, o) { this.solid.addBox(boxGeo(w, h, d, o), mats, x, y, z); }
+
   /** 囲いの外の飾りの箱（当たりは無い）。x, z は中心、y0 は底 */
-  prop(w, h, d, mats, x, y0, z, o) { return this.mesh(boxGeo(w, h, d, o), mats, x, y0 + h / 2, z, false); }
+  prop(w, h, d, mats, x, y0, z, o) { this.back.addBox(boxGeo(w, h, d, o), mats, x, y0 + h / 2, z); }
 
   /** 箱の上から見た形を、target m くらいの升に小分けにして fn(小さい箱, 番号) を呼ぶ */
   cells(s, target, fn) {
@@ -227,19 +269,18 @@ function themeYard(B) {
     backdrop: (b) => {
       // 囲いの外に積んだコンテナ
       const palette = [...NEUTRAL, '#2a5d9c', '#a83a2e', '#c8742a'].map((c, i) => B.mat(T.containerFace(200 + i, c, { w: 512, h: 256, period: 22, mark: true, rust: 8 }), { ...METAL, repeat: false }));
-      const geo = new THREE.BoxGeometry(6.06, 2.6, 2.44), geoT = new THREE.BoxGeometry(2.44, 2.6, 6.06);
       const R = T.rng(77);
       for (const sz of [-1, 1]) for (let row = 0; row < 5; row++) for (let col = -7; col <= 7; col++) {
         if (R() < 0.16) continue;
         const z = sz * (b.z1 + 6 + row * 5.6), x = col * 6.5 + (row % 2) * 2;
         const n = Math.min(2 + ((R() * 4) | 0), inLowZone(x, z) ? 3 : 9);
-        for (let k = 0; k < n; k++) B.mesh(geo, palette[(R() * palette.length) | 0], x + (R() - 0.5) * 0.15, 1.3 + k * 2.6, z, false);
+        for (let k = 0; k < n; k++) B.prop(6.06, 2.6, 2.44, palette[(R() * palette.length) | 0], x + (R() - 0.5) * 0.15, k * 2.6, z);
       }
       for (const sx of [-1, 1]) for (let row = 0; row < 4; row++) for (let col = -5; col <= 5; col++) {
         if (R() < 0.2) continue;
         const x = sx * (b.x1 + 7 + row * 5.6), z = col * 6.5;
         const n = Math.min(2 + ((R() * 4) | 0), inLowZone(x, z) ? 3 : 9);
-        for (let k = 0; k < n; k++) B.mesh(geoT, palette[(R() * palette.length) | 0], x, 1.3 + k * 2.6, z + (R() - 0.5) * 0.15, false);
+        for (let k = 0; k < n; k++) B.prop(2.44, 2.6, 6.06, palette[(R() * palette.length) | 0], x, k * 2.6, z + (R() - 0.5) * 0.15);
       }
       // 門型のクレーン
       const paint = B.flat('#c9552b', { rough: 0.6, metal: 0.2 }), dark = B.flat('#2c3036', { rough: 0.7, metal: 0.3 }), white = B.flat('#dcdcd6', { rough: 0.6 });
@@ -430,7 +471,7 @@ function themeCity(B) {
     barrier: (s) => {
       B.box(s, six(brickMat, conc), { tile: [2, 2], topTile: 2, off: [B.R(), 0] });
       // 上にのせたコンクリートのふた（少しだけ出っぱる）
-      B.mesh(boxGeo(s.x1 - s.x0 + 0.08, 0.14, s.z1 - s.z0 + 0.08, { tile: [2, 2], topTile: 2 }), conc, (s.x0 + s.x1) / 2, s.y1 - 0.07, (s.z0 + s.z1) / 2);
+      B.trim(s.x1 - s.x0 + 0.08, 0.14, s.z1 - s.z0 + 0.08, conc, (s.x0 + s.x1) / 2, s.y1 - 0.07, (s.z0 + s.z1) / 2, { tile: [2, 2], topTile: 2 });
     },
     block: (s) => B.box(s, six(hut.wall, hut.roof, { px: hut.door, nz: hut.win }), { topTile: 3 }),
     pillar: (s) => B.mesh(new THREE.CylinderGeometry(s.r, s.r, s.y1 - s.y0, 32), [pillarMat, wallTop, wallTop], s.x, (s.y0 + s.y1) / 2, s.z),
@@ -504,7 +545,7 @@ function themeCity(B) {
   };
 }
 
-const THEMES = { yard: themeYard, desert: themeDesert, city: themeCity };
+const THEMES = { [LOOK_STAGE.YARD]: themeYard, [LOOK_STAGE.DESERT]: themeDesert, [LOOK_STAGE.CITY]: themeCity };
 
 /** 地面の上に重ねる絵（印・汚れ・足もとの暗がり） */
 function buildOverlay(B, theme) {
@@ -534,7 +575,7 @@ function buildOverlay(B, theme) {
 /** マップのメッシュ一式を、リアル寄りの見た目で作る。→ THREE.Group（userData.dispose() で片づける。userData.shadows が true） */
 export function buildStage(map, styleName) {
   const B = new Build(map), b = map.bounds;
-  const theme = THEMES[styleName](B);
+  const theme = (THEMES[styleName] || themeYard)(B);
 
   // 地面（囲いの外まで続く1枚）
   const gg = new THREE.PlaneGeometry(OUTER_GROUND_M, OUTER_GROUND_M), guv = gg.attributes.uv;
@@ -549,6 +590,8 @@ export function buildStage(map, styleName) {
     else theme[kind](s);
   }
   theme.backdrop(b);
+  B.solid.flush(B, true);
+  B.back.flush(B, false);
 
   B.group.userData.shadows = true;
   B.group.userData.dispose = () => { for (const d of B.trash) d.dispose(); };

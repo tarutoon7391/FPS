@@ -1,13 +1,13 @@
 // ブラウザから届いた値の、型と範囲の確認（docs/02_仕様書.md §3.1・§3.3）。
 // どれも「使える形に直したもの」か、だめなら null を返す。
-import { BTN, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../../shared/constants.js';
+import { BTN, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT, LOOK_STAGE } from '../../shared/constants.js';
 
 const YAW_LIMIT = 1000;       // 向きの受け取り範囲（ブラウザは ±π に収めて送る）
 const BUTTONS_MAX = Object.values(BTN).reduce((a, b) => a | b, 0);   // BTN の和の最大（ボタンを足しても、ここは直さなくてよい）
 const MOVE_MAX = 127;
 const SEQ_MAX = 2 ** 31;
 
-const BODIES = Object.values(LOOK_BODY), GUNS = Object.values(LOOK_GUN);
+const BODIES = Object.values(LOOK_BODY), GUNS = Object.values(LOOK_GUN), STAGES = Object.values(LOOK_STAGE);
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v) => Number.isInteger(v);
@@ -74,7 +74,7 @@ export function teamPayload(p) {
   return t === null ? null : { team: t };
 }
 
-/** `room:config` の中身 → { teamSize?, fillBots? }（どちらか片方だけでもよい） */
+/** `room:config` の中身 → { teamSize?, fillBots?, stage? }（どれか1つだけでもよい） */
 export function configPayload(p, cfg) {
   if (!isObj(p)) return null;
   const out = {};
@@ -86,7 +86,11 @@ export function configPayload(p, cfg) {
     if (typeof p.fillBots !== 'boolean') return null;
     out.fillBots = p.fillBots;
   }
-  return out.teamSize === undefined && out.fillBots === undefined ? null : out;
+  if (p.stage !== undefined) {
+    if (!STAGES.includes(p.stage)) return null;
+    out.stage = p.stage;
+  }
+  return out.teamSize === undefined && out.fillBots === undefined && out.stage === undefined ? null : out;
 }
 
 /** `net:ping` の中身 → { c } */

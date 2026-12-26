@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { io as connect } from 'socket.io-client';
 import baseCfg from '../shared/config.js';
-import { EV, ERR, BTN, FLAG, GEV, PHASE, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../shared/constants.js';
+import { EV, ERR, BTN, FLAG, GEV, PHASE, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT, LOOK_STAGE } from '../shared/constants.js';
 import { createGameServer } from '../server/app.js';
 
 // 早く決着がつく設定と、遮るものの無い小さなマップ
@@ -134,6 +134,11 @@ test('入室 → 開始 → 撃ち合い → 決着 → ロビー', async () => 
   await waitFor(() => c4.room.members[1].body === LOOK_BODY.BLACK && c4.room.members[1].gun === LOOK_GUN.WOOD, 2000, '見た目の room:state');
   assert.equal(c4.room.members[0].body, LOOK_DEFAULT.body, 'ほかの人は既定のまま');
   assert.deepEqual(await c2.emit(EV.ROOM_LOOK, { body: 'gold' }), { ok: false, code: ERR.BAD_REQUEST });
+  // --- ステージの見た目（ホストが決める） ---
+  assert.deepEqual(await c2.emit(EV.ROOM_CONFIG, { stage: LOOK_STAGE.DESERT }), { ok: false, code: ERR.NOT_HOST });
+  assert.deepEqual(await c1.emit(EV.ROOM_CONFIG, { stage: LOOK_STAGE.DESERT }), { ok: true });
+  await waitFor(() => c4.room.stage === LOOK_STAGE.DESERT, 2000, 'ステージの room:state');
+  assert.deepEqual(await c2.emit(EV.ROOM_CONFIG, { stage: 'moon' }), { ok: false, code: ERR.BAD_REQUEST });
   assert.deepEqual(await c2.emit(EV.ROOM_START), { ok: false, code: ERR.NOT_HOST });
   assert.deepEqual(await c1.emit(EV.ROOM_START), { ok: true });
   await waitFor(() => [c1, c2, c3, c4].every((c) => c.starts.length === 1), 3000, 'match:start');
