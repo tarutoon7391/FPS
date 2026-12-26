@@ -1,6 +1,7 @@
 // 画面から呼ぶ操作（docs/02_仕様書.md §6.3）。どれも Promise<{ ok, code? }> を返す。
 import { EV } from '../../../shared/constants.js';
 import { actions } from '../state.js';
+import { loadLook, saveLook, cleanLook } from '../look.js';
 
 const ACK_TIMEOUT_MS = 6000;
 
@@ -23,12 +24,12 @@ export function request(socket, ev, data) {
  */
 export function installActions(socket, hooks) {
   actions.createRoom = async (name) => {
-    const res = await request(socket, EV.ROOM_CREATE, { name: String(name ?? '') });
+    const res = await request(socket, EV.ROOM_CREATE, { name: String(name ?? ''), look: loadLook() });
     if (res.ok) hooks.onJoined(res);
     return { ok: !!res.ok, code: res.code };
   };
   actions.joinRoom = async (code, name) => {
-    const res = await request(socket, EV.ROOM_JOIN, { code: String(code ?? '').trim().toUpperCase(), name: String(name ?? '') });
+    const res = await request(socket, EV.ROOM_JOIN, { code: String(code ?? '').trim().toUpperCase(), name: String(name ?? ''), look: loadLook() });
     if (res.ok) hooks.onJoined(res);
     return { ok: !!res.ok, code: res.code };
   };
@@ -39,6 +40,13 @@ export function installActions(socket, hooks) {
   };
   actions.setTeam = async (team) => {
     const res = await request(socket, EV.ROOM_TEAM, { team });
+    return { ok: !!res.ok, code: res.code };
+  };
+  // 自分の見た目（人と銃）を変える。patch = { body?, gun? }。通ったら、次に入るときのために覚えておく
+  actions.setLook = async (patch) => {
+    const next = cleanLook({ ...loadLook(), ...(patch || {}) });
+    const res = await request(socket, EV.ROOM_LOOK, next);
+    if (res.ok) saveLook(next);
     return { ok: !!res.ok, code: res.code };
   };
   actions.setConfig = async (patch) => {

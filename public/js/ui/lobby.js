@@ -1,12 +1,15 @@
 // ロビー: ルームコード、チームごとの名前、チーム変更、開始、抜ける。
 import cfg from '../../../shared/config.js';
-import { TEAM, PHASE } from '../../../shared/constants.js';
+import { TEAM, PHASE, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../../../shared/constants.js';
 import { state, actions } from '../state.js';
 import { $, setText, setHidden, setDisabled, clear, el } from './dom.js';
 import { actionErrorText } from './messages.js';
 import * as toast from './toast.js';
 
-let codeEl, copyBtn, listA, listB, countA, countB, noteEl, teamBtn, startBtn, leaveBtn, sizeSel, botsChk, configNote;
+let codeEl, copyBtn, listA, listB, countA, countB, noteEl, teamBtn, startBtn, leaveBtn, sizeSel, botsChk, configNote, bodySel, gunSel;
+// 見た目の選択肢に出す名前
+const BODY_LABELS = { [LOOK_BODY.FIELD]: '迷彩の戦闘服', [LOOK_BODY.BLACK]: '黒い特殊部隊', [LOOK_BODY.TEAM]: 'チーム色の戦闘服' };
+const GUN_LABELS = { [LOOK_GUN.CARBINE]: '黒いカービン', [LOOK_GUN.TAN]: '砂色のカービン＋ドットサイト', [LOOK_GUN.WOOD]: '木と鉄のライフル' };
 let lastSig = '';
 let busy = false;
 
@@ -105,6 +108,11 @@ function render(room, you) {
     teamBtn.dataset.canSwitch = (inLobby && !!myTeam && otherCount < size) ? '1' : '';
   }
   if (startBtn) startBtn.dataset.canStart = (isHost && inLobby) ? '1' : '';
+
+  // 自分の見た目（変えられるのはロビーの間だけ）
+  const mine = you && Array.isArray(room.members) ? room.members.find((m) => m && m.id === you.id) : null;
+  if (bodySel) { bodySel.value = (mine && BODY_LABELS[mine.body]) ? mine.body : LOOK_DEFAULT.body; bodySel.dataset.canEdit = (inLobby && mine) ? '1' : ''; }
+  if (gunSel) { gunSel.value = (mine && GUN_LABELS[mine.gun]) ? mine.gun : LOOK_DEFAULT.gun; gunSel.dataset.canEdit = (inLobby && mine) ? '1' : ''; }
 }
 
 export function init() {
@@ -114,6 +122,23 @@ export function init() {
   noteEl = $('lobby-note');
   teamBtn = $('lobby-team'); startBtn = $('lobby-start'); leaveBtn = $('lobby-leave');
   sizeSel = $('lobby-size'); botsChk = $('lobby-bots'); configNote = $('lobby-config-note');
+  bodySel = $('lobby-body'); gunSel = $('lobby-gun');
+  const fill = (sel, labels) => {
+    if (!sel) return;
+    clear(sel);
+    for (const [value, text] of Object.entries(labels)) { const o = el('option', '', text); o.value = value; sel.appendChild(o); }
+  };
+  fill(bodySel, BODY_LABELS); fill(gunSel, GUN_LABELS);
+  // 変えられなかったときは、表示を元に戻す（lastSig を消すと、次の update で描き直す）
+  const sendLook = (patch) => {
+    if (busy) { lastSig = ''; return; }
+    busy = true;
+    actions.setLook(patch).then((res) => { if (!res || !res.ok) toast.show(actionErrorText(res && res.code), true); })
+      .catch((e) => { console.error(e); toast.show('うまくいかなかった。もう一度試して', true); })
+      .finally(() => { busy = false; lastSig = ''; });
+  };
+  if (bodySel) bodySel.addEventListener('change', () => sendLook({ body: bodySel.value }));
+  if (gunSel) gunSel.addEventListener('change', () => sendLook({ gun: gunSel.value }));
 
   // 変えられなかったとき（今いる人数より小さくした、など）は、表示を元に戻す
   const sendConfig = (patch, failText) => {
@@ -143,11 +168,13 @@ export function update() {
   // 中身が変わったときだけ作り直す
   const members = Array.isArray(room.members) ? room.members : [];
   const sig = [room.code, room.phase, room.hostId, you ? you.id : '', you ? you.team : '', room.teamSize, room.fillBots ? 1 : 0,
-    members.map((m) => (m ? `${m.id}:${m.slot}:${m.team}:${m.name}` : '')).join('|')].join('#');
+    members.map((m) => (m ? `${m.id}:${m.slot}:${m.team}:${m.name}:${m.body}:${m.gun}` : '')).join('|')].join('#');
   if (sig !== lastSig) { lastSig = sig; render(room, you); }
   setDisabled(teamBtn, busy || !(teamBtn && teamBtn.dataset.canSwitch));
   setDisabled(startBtn, busy || !(startBtn && startBtn.dataset.canStart));
   setDisabled(leaveBtn, busy);
   setDisabled(sizeSel, busy || !(sizeSel && sizeSel.dataset.canEdit));
   setDisabled(botsChk, busy || !(botsChk && botsChk.dataset.canEdit));
+  setDisabled(bodySel, busy || !(bodySel && bodySel.dataset.canEdit));
+  setDisabled(gunSel, busy || !(gunSel && gunSel.dataset.canEdit));
 }

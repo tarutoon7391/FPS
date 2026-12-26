@@ -52,12 +52,12 @@ function applyRoom(room) {
   state.room = room;
   if (state.you) {
     const mine = room.members.find((m) => m.id === state.you.id);
-    if (mine) { state.you.slot = mine.slot; state.you.team = mine.team; }
+    if (mine) { state.you.slot = mine.slot; state.you.team = mine.team; state.you.body = mine.body; state.you.gun = mine.gun; }
   }
   // 名前とチームの変化を、描いている人たちへ反映する
   for (const [slot, p] of state.players) {
     const m = room.members.find((x) => x.slot === slot);
-    if (m) { p.name = m.name; p.team = m.team; }
+    if (m) { p.name = m.name; p.team = m.team; p.body = m.body; p.gun = m.gun; }
   }
   if (state.match && Array.isArray(room.score)) state.match.score = room.score;
   // 結果を見せ終わってロビーに戻った
@@ -70,7 +70,7 @@ function applyRoom(room) {
 
 function onJoined(res) {
   const mine = res.room.members.find((m) => m.id === res.you.id);
-  state.you = { id: res.you.id, slot: res.you.slot, team: mine ? mine.team : null };
+  state.you = { id: res.you.id, slot: res.you.slot, team: mine ? mine.team : null, body: mine ? mine.body : undefined, gun: mine ? mine.gun : undefined };
   state.result = null;
   applyRoom(res.room);
   if (state.screen === 'title') setScreen('lobby');   // 試合の途中なら、すぐ match:start が届いて game になる
@@ -184,7 +184,7 @@ export function update(dt) {
     let p = state.players.get(slot);
     if (!p) {
       const m = memberOf(slot);
-      p = { slot, name: m ? m.name : '', team: m ? m.team : null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0 };
+      p = { slot, name: m ? m.name : '', team: m ? m.team : null, body: m ? m.body : undefined, gun: m ? m.gun : undefined, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, flags: 0 };
       state.players.set(slot, p);
     }
     p.x = tmp.x; p.y = tmp.y; p.z = tmp.z; p.yaw = tmp.yaw; p.pitch = tmp.pitch; p.flags = tmp.flags;

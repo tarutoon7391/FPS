@@ -3,12 +3,12 @@
 // ひじ・ひざは「付け根と先」から2本の骨の曲がりを解く（だから手は銃から離れず、腰を落とすとひざが曲がる）。
 import * as THREE from 'three';
 import cfg from '../../../shared/config.js';
-import { FLAG } from '../../../shared/constants.js';
+import { FLAG, LOOK_DEFAULT } from '../../../shared/constants.js';
 import { crouchDrop } from '../../../shared/sim.js';
 import { state } from '../state.js';
 import { teamColor, teamCss } from './colors.js';
-import { bodyStyleFromUrl, soldierParts, soldierMaterials, setSoldierTeam, gearMaterial, makeBlobShadow } from './soldier.js';
-import { buildRifle, rifleMaterials, rifleKindFromUrl, MAG_POS, MAG_ROT_X, MUZZLE_Z, BARREL_Y } from './rifle.js';
+import { bodyStyleFromUrl, soldierParts, soldierMaterials, setSoldierTeam, gearMaterial, makeBlobShadow, BODY_STYLES } from './soldier.js';
+import { buildRifle, rifleMaterials, rifleKindFromUrl, RIFLE_KINDS, MAG_POS, MAG_ROT_X, MUZZLE_Z, BARREL_Y } from './rifle.js';
 
 // ---- 見た目だけの数値（大きさは当たりの形 §1.7 に合わせてある。向きは前が -z、右が +x）
 const HEAD_R = cfg.hitbox.headRadius;
@@ -45,7 +45,7 @@ const GUN_PARTS = [
 ];
 // 銃の上の大事な場所（箱の銃）。muzzle = 銃口、grip = 右手が握る所、fore = 左手が支える所、mag = リロードで左手が行く所
 const BOX_GUN_PTS = { muzzle: [0, 0.008, -0.885], grip: [0, -0.10, -0.245], fore: [0, -0.045, -0.49], mag: [0, -0.21, -0.385] };
-// リアル寄りの銃（rifle.js。?gun= か ?body= のとき）: 手元の銃と同じ形を、この倍率で持たせる。ストックの後ろはしを原点に合わせる
+// リアル寄りの銃（rifle.js）: 手元の銃と同じ形を、この倍率で持たせる。ストックの後ろはしを原点に合わせる
 const REAL_GUN_SCALE = 0.82, REAL_GUN_BACK = 0.405;
 const rg = (x, y, z) => [x * REAL_GUN_SCALE, y * REAL_GUN_SCALE, (z - REAL_GUN_BACK) * REAL_GUN_SCALE];
 const REAL_GUN_PTS = { muzzle: rg(0, BARREL_Y, MUZZLE_Z), grip: rg(0, -0.09, 0.12), fore: rg(0, -0.032, -0.20), mag: rg(0, -0.19, -0.055) };
@@ -88,10 +88,17 @@ const RELOAD_SEC = cfg.weapons.rifle.reloadTicks / cfg.net.tickRate;
 let scene = null;
 const avatars = new Map();             // slot → avatar
 let geo = null, sharedMats = null;
-// リアル寄りの見た目（確認用の ?body=名前・?gun=名前）。どちらも無ければ、今までの箱の人と箱の銃
-const BODY_STYLE = bodyStyleFromUrl();
-const GUN_KIND = rifleKindFromUrl() || (BODY_STYLE ? 'carbine' : null);
-let realGun = null;                    // { metal, furn, mag, mats }（全員で使い回す）
+// 見た目は1人ずつ（部屋の members の body・gun。§1.10）。確認用に ?body=名前・?gun=名前 で全員を同じ見た目にできる。
+// ?svg の簡易描画（boxOnly）では、箱の人と箱の銃で描く
+const URL_BODY = bodyStyleFromUrl(), URL_GUN = rifleKindFromUrl();
+let boxOnly = false;
+const realGuns = new Map();            // 銃の種類 → { r, mats }（全員で使い回す）
+function lookOf(p) {
+  if (boxOnly) return { body: null, gun: null, key: 'box' };
+  const body = URL_BODY || (BODY_STYLES[p.body] ? p.body : LOOK_DEFAULT.body);
+  const gun = URL_GUN || (RIFLE_KINDS[p.gun] ? p.gun : LOOK_DEFAULT.gun);
+  return { body, gun, key: body + '|' + gun };
+}
 let clock = 0;
 
 // 使い回す入れ物（毎フレーム new しない）
@@ -198,12 +205,12 @@ function disposeLabel(sprite) {
 }
 
 /** リアル寄りの銃（全員で形と材質を使い回す）。→ ストックの後ろはしが原点の Group */
-function makeRealGun() {
-  if (!realGun) {
-    const r = buildRifle(GUN_KIND);
-    realGun = { r, mats: rifleMaterials(r.wood) };
+function makeRealGun(kind) {
+  if (!realGuns.has(kind)) {
+    const r = buildRifle(kind);
+    realGuns.set(kind, { r, mats: rifleMaterials(r.wood) });
   }
-  const { r, mats } = realGun;
+  const { r, mats } = realGuns.get(kind);
   const inner = new THREE.Group();
   const mag = new THREE.Mesh(r.mag, r.wood ? mats.metal : mats.furn);
   mag.position.set(MAG_POS[0], MAG_POS[1], MAG_POS[2]);
@@ -226,9 +233,9 @@ const avatarState = (p) => ({
 });
 
 /** リアル寄りの人（soldier.js の部品）。骨組みと動きは箱の人と同じ */
-function createRealAvatar(p) {
+function createRealAvatar(p, lk) {
   const L = { upperArm: UPPER_ARM, foreArm: FORE_ARM, thigh: THIGH, shin: SHIN, foot: FOOT, headUp: HEAD_UP };
-  const parts = soldierParts(BODY_STYLE, L), mats = soldierMaterials(BODY_STYLE, p.team), gearMat = gearMaterial();
+  const parts = soldierParts(lk.body, L), mats = soldierMaterials(lk.body, p.team), gearMat = gearMaterial();
   const group = new THREE.Group();
   group.rotation.order = 'YXZ';
   const bundle = (...meshes) => { const g = new THREE.Group(); g.add(...meshes); group.add(g); return g; };
@@ -245,7 +252,7 @@ function createRealAvatar(p) {
   };
   const piece = (g) => { const m = new THREE.Mesh(g, gearMat); group.add(m); return m; };
   const P = parts.limb;
-  const gun = makeRealGun();
+  const gun = makeRealGun(lk.gun);
   group.add(gun);
   const shadow = makeBlobShadow();
   shadow.position.y = SHADOW_Y;
@@ -254,7 +261,7 @@ function createRealAvatar(p) {
   // 太ももの部品は、置いたときに +x が左（世界の -x）を向く。左脚は外側のポケットが +x の B、右脚は A
   const leg = (thighGeo) => [limb(thighGeo, mats.cloth, THIGH), limb(P.shin, mats.cloth, SHIN, P.shinGear, gearMat), piece(P.foot)];
   const a = {
-    group, bodyMat: mats.cloth, mats, torso, head, gun, hips, shadow, real: true, groundY: 0,
+    group, bodyMat: mats.cloth, mats, torso, head, gun, hips, shadow, real: true, groundY: 0, lookKey: lk.key,
     armL: arm(P.handL), armR: arm(P.handR), legL: leg(P.thighB), legR: leg(P.thighA),
     gunPts: REAL_GUN_PTS,
     ...avatarState(p),
@@ -265,7 +272,8 @@ function createRealAvatar(p) {
 }
 
 function createAvatar(p) {
-  if (BODY_STYLE) return createRealAvatar(p);
+  const lk = lookOf(p);
+  if (lk.body) return createRealAvatar(p, lk);
   ensureShared();
   const group = new THREE.Group();
   group.rotation.order = 'YXZ';        // 向き（y）を先に、倒れる傾き（x）をそのあとに
@@ -296,7 +304,7 @@ function createAvatar(p) {
   visor.position.set(0, HEAD_UP, -HEAD_R * 0.80);
   head.add(skull, helmet, visor);
   // 銃
-  const gun = GUN_KIND ? makeRealGun() : new THREE.Mesh(geo.gun, sharedMats.tint);
+  const gun = new THREE.Mesh(geo.gun, sharedMats.tint);
   group.add(torso, head, gun);
 
   const a = {
@@ -306,7 +314,7 @@ function createAvatar(p) {
     armR: [seg(bodyMat, ARM_W, ARM_W), seg(sharedMats.skin, FORE_W, FORE_W), boxAt(sharedMats.glove, HAND)],
     legL: [seg(sharedMats.pants, THIGH_W, THIGH_W), seg(sharedMats.shin, SHIN_W, SHIN_W), boxAt(sharedMats.boot, FOOT)],
     legR: [seg(sharedMats.pants, THIGH_W, THIGH_W), seg(sharedMats.shin, SHIN_W, SHIN_W), boxAt(sharedMats.boot, FOOT)],
-    gunPts: GUN_KIND ? REAL_GUN_PTS : BOX_GUN_PTS,
+    gunPts: BOX_GUN_PTS, lookKey: lk.key,
     ...avatarState(p),
   };
   scene.add(group);
@@ -505,7 +513,7 @@ function pose(a, p, dt) {
   poseArm(a.armL, _sl, _hl, -0.8, -1, 0.15, _qg);
 }
 
-export function initAvatars(gfx) { scene = gfx.scene; }
+export function initAvatars(gfx) { scene = gfx.scene; boxOnly = !!gfx.svg; }
 
 /** 撃たれた人を一瞬白く光らせる */
 export function flashAvatar(slot) {
@@ -543,7 +551,10 @@ export function updateAvatars(dt) {
   for (const slot of [...avatars.keys()]) if (!state.players.has(slot)) removeAvatar(slot);
 
   for (const p of state.players.values()) {
-    const a = avatars.get(p.slot) || createAvatar(p);
+    let a = avatars.get(p.slot);
+    // 見た目が変わったら（ロビーで選び直した、など）作り直す
+    if (a && a.lookKey !== lookOf(p).key) { removeAvatar(p.slot); a = null; }
+    if (!a) a = createAvatar(p);
     if (a.team !== p.team) {
       a.team = p.team; a.name = null;
       if (a.real) setSoldierTeam(a.mats, p.team); else a.bodyMat.color.setHex(teamColor(p.team));

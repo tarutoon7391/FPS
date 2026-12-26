@@ -1,6 +1,8 @@
 // 試合の進行（docs/02_仕様書.md §1.3・§1.4）。スコア・復活・勝敗・配信。
 // 戦闘そのもの（移動・当たり）は game 側。ここは game の関数（§5.1）だけを使う。
-import { EV, ERR, FLAG, GEV, PHASE, TEAM } from '../../shared/constants.js';
+import { EV, ERR, FLAG, GEV, PHASE, TEAM, LOOK_BODY, LOOK_GUN } from '../../shared/constants.js';
+
+const BOT_BODIES = Object.values(LOOK_BODY), BOT_GUNS = Object.values(LOOK_GUN);   // CPU の見た目は、番号の順に回す
 import { sendError } from '../io.js';
 import { otherTeam, countTeams } from './teams.js';
 import { pickSpawn } from './spawn.js';
@@ -57,7 +59,10 @@ export function fillWithBots(room, deps, awayFromEnemies) {
       const slot = room.freeSlot(cfg.room.maxMembers);
       if (slot < 0) break;
       const n = ++room.botSeq;
-      const mem = { id: `bot:${n}`, slot, name: `${cfg.bot.namePrefix}${n}`, team, order: Infinity, bot: true };
+      const mem = {
+        id: `bot:${n}`, slot, name: `${cfg.bot.namePrefix}${n}`, team, order: Infinity, bot: true,
+        body: BOT_BODIES[n % BOT_BODIES.length], gun: BOT_GUNS[(n + 1) % BOT_GUNS.length],
+      };
       room.members.set(mem.id, mem);
       m.brains.set(mem.id, createBot({ cfg, map: m.map, nav: m.nav, slot, seed: n, avoid: m.zones[otherTeam(team)] }));
       deploy(room, mem, awayFromEnemies);

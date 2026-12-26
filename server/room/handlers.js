@@ -22,13 +22,13 @@ export function register(socket, ctx) {
   on(EV.ROOM_CREATE, (payload, ack) => {
     const v = validate.createPayload(payload, cfg);
     if (!v) return bad(ack);
-    ack(rooms.create(socket.id, v.name));
+    ack(rooms.create(socket.id, v.name, v.look));
   });
 
   on(EV.ROOM_JOIN, (payload, ack) => {
     const v = validate.joinPayload(payload, cfg);
     if (!v) return bad(ack);
-    rooms.join(socket.id, v.code, v.name, ack);
+    rooms.join(socket.id, v.code, v.name, ack, v.look);
   });
 
   on(EV.ROOM_LEAVE, () => { rooms.leave(socket.id); });
@@ -37,6 +37,12 @@ export function register(socket, ctx) {
     const v = validate.teamPayload(payload);
     if (!v) return bad(ack);
     ack(rooms.setTeam(socket.id, v.team));
+  });
+
+  on(EV.ROOM_LOOK, (payload, ack) => {
+    const v = validate.lookPayload(payload);
+    if (!v) return bad(ack);
+    ack(rooms.setLook(socket.id, v));
   });
 
   on(EV.ROOM_CONFIG, (payload, ack) => {

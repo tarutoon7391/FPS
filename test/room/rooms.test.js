@@ -1,7 +1,7 @@
 // 部屋: 入退室・満員・チーム分け・ホスト引き継ぎ・開始（docs/02_仕様書.md §1.1〜§1.3、§9）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EV, ERR, PHASE, TEAM } from '../../shared/constants.js';
+import { EV, ERR, PHASE, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../../shared/constants.js';
 import { setup } from './helpers.js';
 
 test('部屋を作る: コードは4文字、作った人がホストで A の slot 0', () => {
@@ -13,7 +13,7 @@ test('部屋を作る: コードは4文字、作った人がホストで A の s
   for (const ch of r.room.code) assert.ok(cfg.room.codeChars.includes(ch));
   assert.equal(r.room.phase, PHASE.LOBBY);
   assert.equal(r.room.hostId, 's0');
-  assert.deepEqual(r.room.members, [{ id: 's0', slot: 0, name: 'たると', team: TEAM.A }]);
+  assert.deepEqual(r.room.members, [{ id: 's0', slot: 0, name: 'たると', team: TEAM.A, body: LOOK_DEFAULT.body, gun: LOOK_DEFAULT.gun }]);
   assert.deepEqual(r.room.score, [0, 0]);
   assert.equal(rooms.roomOf('s0').slotOf('s0'), 0);
   assert.equal(rooms.roomOf('s0').slotOf('zz'), -1);
@@ -65,6 +65,30 @@ test('チーム変更: ロビーの間だけ、相手側が5人未満のとき',
   assert.equal(rooms.roomOf('s0').state().members.find((m) => m.id === 's0').team, TEAM.B);
   rooms.start(rooms.roomOf('s0').hostId);
   assert.deepEqual(rooms.setTeam('s2', TEAM.A), { ok: false, code: ERR.BAD_PHASE });
+});
+
+test('見た目: 入るときに決められる。変えられるのはロビーの間だけ、自分のぶんだけ。CPU にも付く', () => {
+  const { rooms, io } = setup();
+  const r = rooms.create('s0', 'P0', { body: LOOK_BODY.BLACK, gun: LOOK_GUN.WOOD });
+  rooms.join('s1', r.room.code, 'P1');
+  const lookOf = (id) => { const m = rooms.roomOf('s0').state().members.find((x) => x.id === id); return { body: m.body, gun: m.gun }; };
+  assert.deepEqual(lookOf('s0'), { body: LOOK_BODY.BLACK, gun: LOOK_GUN.WOOD });
+  assert.deepEqual(lookOf('s1'), LOOK_DEFAULT, '言わなければ既定');
+  io.clear();
+  assert.deepEqual(rooms.setLook('s1', { gun: LOOK_GUN.TAN }), { ok: true });
+  assert.deepEqual(lookOf('s1'), { body: LOOK_DEFAULT.body, gun: LOOK_GUN.TAN }, '片方だけ変えたら、もう片方は残る');
+  assert.deepEqual(lookOf('s0'), { body: LOOK_BODY.BLACK, gun: LOOK_GUN.WOOD }, 'ほかの人のぶんは変わらない');
+  assert.equal(io.sent.filter((m) => m.ev === EV.ROOM_STATE).length, 2, '全員へ room:state');
+  assert.deepEqual(rooms.setLook('zz', { body: LOOK_BODY.TEAM }), { ok: false, code: ERR.NOT_IN_ROOM });
+  rooms.setConfig('s0', { fillBots: true });
+  rooms.start('s0');
+  assert.deepEqual(rooms.setLook('s1', { body: LOOK_BODY.TEAM }), { ok: false, code: ERR.BAD_PHASE });
+  const bots = rooms.roomOf('s0').state().members.filter((m) => m.bot);
+  assert.ok(bots.length > 0);
+  for (const b of bots) {
+    assert.ok(Object.values(LOOK_BODY).includes(b.body), 'CPU の人の見た目');
+    assert.ok(Object.values(LOOK_GUN).includes(b.gun), 'CPU の銃の見た目');
+  }
 });
 
 test('退室: ホストは一番古くからいる人が引き継ぐ。空いた slot は次の人が使う。全員抜けたら部屋を消す', () => {

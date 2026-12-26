@@ -3,6 +3,7 @@
 // どの種類も、照準の線（y = SIGHT_Y）・銃身の高さ・銃口の位置・マガジンと握りの位置は同じにしてある（動きを共通にするため）。
 import * as THREE from 'three';
 import { Kit, rbox, cyl, tube, ball } from './geomkit.js';
+import { LOOK_GUN } from '../../../shared/constants.js';
 
 // ---- 見た目だけの数値
 export const SIGHT_Y = 0.075;          // 照準の線の高さ（金属の照準）
@@ -17,9 +18,9 @@ const RAIL_STEP = 0.0125;
 
 /** 使える種類。label は人に見せる名前 */
 export const RIFLE_KINDS = {
-  carbine: { label: '黒いカービン（金属の照準）' },
-  tan: { label: '砂色のカービン（ドットサイト）' },
-  wood: { label: '木と鉄のライフル' },
+  [LOOK_GUN.CARBINE]: { label: '黒いカービン（金属の照準）' },
+  [LOOK_GUN.TAN]: { label: '砂色のカービン（ドットサイト）' },
+  [LOOK_GUN.WOOD]: { label: '木と鉄のライフル' },
 };
 
 function rail(k, z0, z1, y, c) {
@@ -178,8 +179,8 @@ function buildWood() {
  *     adsZ（構えたときの前後の位置）, sightY（照準の線の高さ）, wood }
  */
 export function buildRifle(kind) {
-  if (kind === 'wood') return buildWood();
-  return buildCarbine(kind === 'tan');
+  if (kind === LOOK_GUN.WOOD) return buildWood();
+  return buildCarbine(kind === LOOK_GUN.TAN);
 }
 
 /** 銃の材質（金属の部分と、握り・ストックなどの部分） */
@@ -190,7 +191,7 @@ export function rifleMaterials(wood) {
   };
 }
 
-/** URL の ?gun=名前 を読む。無い・知らない名前なら null（今までの箱の銃） */
+/** URL の ?gun=名前 を読む（確認用: 全員の銃をその見た目で描く）。無い・知らない名前なら null */
 export function rifleKindFromUrl() {
   if (typeof location === 'undefined') return null;
   const m = /[?&]gun=([a-z0-9_-]+)/i.exec(location.search || '');

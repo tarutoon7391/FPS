@@ -1,11 +1,13 @@
 // ブラウザから届いた値の、型と範囲の確認（docs/02_仕様書.md §3.1・§3.3）。
 // どれも「使える形に直したもの」か、だめなら null を返す。
-import { BTN, TEAM } from '../../shared/constants.js';
+import { BTN, TEAM, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../../shared/constants.js';
 
 const YAW_LIMIT = 1000;       // 向きの受け取り範囲（ブラウザは ±π に収めて送る）
 const BUTTONS_MAX = Object.values(BTN).reduce((a, b) => a | b, 0);   // BTN の和の最大（ボタンを足しても、ここは直さなくてよい）
 const MOVE_MAX = 127;
 const SEQ_MAX = 2 ** 31;
+
+const BODIES = Object.values(LOOK_BODY), GUNS = Object.values(LOOK_GUN);
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v) => Number.isInteger(v);
@@ -33,18 +35,36 @@ export function team(raw) {
   return raw === TEAM.A || raw === TEAM.B ? raw : null;
 }
 
-/** `room:create` の中身 → { name } */
-export function createPayload(p, cfg) {
-  if (!isObj(p)) return null;
-  const n = name(p.name, cfg);
-  return n === null ? null : { name: n };
+/**
+ * 見た目（人と銃）→ { body, gun }。決まった名前だけ受け取る。
+ * 無ければ既定。partial = true なら、書いてあるものだけ返す（どちらも無ければ null）。知らない名前や形が違えば null
+ */
+export function look(raw, partial = false) {
+  if (raw === undefined || raw === null) return partial ? null : { ...LOOK_DEFAULT };
+  if (!isObj(raw)) return null;
+  const out = partial ? {} : { ...LOOK_DEFAULT };
+  if (raw.body !== undefined) { if (!BODIES.includes(raw.body)) return null; out.body = raw.body; }
+  if (raw.gun !== undefined) { if (!GUNS.includes(raw.gun)) return null; out.gun = raw.gun; }
+  return partial && out.body === undefined && out.gun === undefined ? null : out;
 }
 
-/** `room:join` の中身 → { code, name } */
+/** `room:create` の中身 → { name, look } */
+export function createPayload(p, cfg) {
+  if (!isObj(p)) return null;
+  const n = name(p.name, cfg), l = look(p.look);
+  return n === null || l === null ? null : { name: n, look: l };
+}
+
+/** `room:join` の中身 → { code, name, look } */
 export function joinPayload(p, cfg) {
   if (!isObj(p)) return null;
-  const c = code(p.code, cfg), n = name(p.name, cfg);
-  return c === null || n === null ? null : { code: c, name: n };
+  const c = code(p.code, cfg), n = name(p.name, cfg), l = look(p.look);
+  return c === null || n === null || l === null ? null : { code: c, name: n, look: l };
+}
+
+/** `room:look` の中身 → { body?, gun? }（どちらか片方だけでもよい） */
+export function lookPayload(p) {
+  return look(p, true);
 }
 
 /** `room:team` の中身 → { team } */

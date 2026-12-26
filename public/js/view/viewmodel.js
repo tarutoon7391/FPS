@@ -1,11 +1,11 @@
 // 自分の銃（箱を組んだライフル）と、それを持つ両手。世界を描いたあと、深度を消して上から重ねて描く。
 import * as THREE from 'three';
 import cfg from '../../../shared/config.js';
-import { WEAPON_ID } from '../../../shared/constants.js';
+import { WEAPON_ID, LOOK_DEFAULT } from '../../../shared/constants.js';
 import { teamColor } from './colors.js';
 import { fxTextures } from './fxTextures.js';
 import { Kit, rbox, tube } from './geomkit.js';
-import { buildRifle, rifleMaterials, rifleKindFromUrl, MAG_POS, MAG_ROT_X } from './rifle.js';
+import { buildRifle, rifleMaterials, rifleKindFromUrl, RIFLE_KINDS, MAG_POS, MAG_ROT_X } from './rifle.js';
 import { bodyStyleFromUrl, clothColor, camoTexture, BODY_STYLES } from './soldier.js';
 
 // ---- 見た目だけの数値
@@ -51,7 +51,11 @@ const RELOAD_SEC = cfg.weapons[WEAPON_ID].reloadTicks / cfg.net.tickRate;
 
 let root = null, gun = null, mag = null, armMat = null;
 let adsPos = ADS_POS;         // ADS の位置（銃ごと）
-let bodyStyle = null;         // リアル寄りの人の種類（?body=名前）。そでと手袋の色をそれに合わせる
+let bodyStyle = null;         // 自分の人の見た目（そでと手袋の色をそれに合わせる）。箱の銃のときは null
+let gunKind = null;           // 自分の銃の見た目。箱の銃のときは null
+let lookKey = '';             // 今組んである見た目
+let lastTeam = null;
+const URL_BODY = bodyStyleFromUrl(), URL_GUN = rifleKindFromUrl();   // 確認用（?body=・?gun=）
 let flash = null, flashStar = null, flashGlow = null, flashT1 = null, flashT2 = null, flashLight = null, flashScale = 1, tx = null;
 let kick = 0, kickV = 0;
 let bob = 0;
@@ -114,7 +118,7 @@ function buildHands(glove) {
   return h;
 }
 
-/** リアル寄りの手と前腕。→ { glove, sleeve }（どちらも頂点ごとに色。sleeve はチームの色の材質で描く） */
+/** リアル寄りの手と前腕。→ { glove, sleeve }（どちらも頂点ごとに色。sleeve は服の色の材質で描く） */
 function buildRealHands() {
   const g = new Kit(), sl = new Kit();
   const st = bodyStyle ? BODY_STYLES[bodyStyle] : null;
@@ -176,31 +180,62 @@ function buildRealGun(kind) {
   return g;
 }
 
-export function initViewmodel(gfx) {
-  const body = new THREE.MeshLambertMaterial({ color: COLOR_BODY });
-  const dark = new THREE.MeshLambertMaterial({ color: COLOR_DARK });
-  const accent = new THREE.MeshLambertMaterial({ color: COLOR_ACCENT });
-  const glove = new THREE.MeshLambertMaterial({ color: COLOR_GLOVE });
-  bodyStyle = gfx.svg ? null : bodyStyleFromUrl();
-  // リアル寄りの銃（?gun=名前）。?body= だけのときはカービン。どちらも無ければ箱の銃
-  const kind = gfx.svg ? null : (rifleKindFromUrl() || (bodyStyle ? 'carbine' : null));
-  armMat = kind
-    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, map: bodyStyle ? camoTexture() : null })
-    : new THREE.MeshLambertMaterial();
-  vmSetTeam(null);
-  tx = fxTextures();
-  plain = !!gfx.svg;
+/** 銃の Group を捨てる（形と材質）。銃口の光は付けかえて使うので、先に外しておくこと */
+function disposeGun(g) {
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.dispose();
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) m.dispose();   // 絵（map）は使い回すので捨てない
+  });
+}
 
-  root = new THREE.Group();
+/** 銃と手を組み直す。body・kind が null なら箱の銃（?svg の簡易描画） */
+function mountGun(body, kind) {
+  if (gun) {
+    if (flash) gun.remove(flash);
+    if (flashLight) gun.remove(flashLight);
+    root.remove(gun);
+    disposeGun(gun);
+  }
+  bodyStyle = body; gunKind = kind;
+  adsPos = ADS_POS;
   if (kind) {
+    armMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, map: camoTexture() });
     gun = buildRealGun(kind);
   } else {
-    gun = buildGun(body, dark, accent);
+    armMat = new THREE.MeshLambertMaterial();
+    const m = (color) => new THREE.MeshLambertMaterial({ color });
+    const accent = m(COLOR_ACCENT);
+    gun = buildGun(m(COLOR_BODY), m(COLOR_DARK), accent);
     mag = box(0.036, 0.14, 0.06, accent, 0, -0.105, -0.05, 0.12);   // マガジン
-    gun.add(buildHands(glove));
+    gun.add(buildHands(m(COLOR_GLOVE)));
   }
   magHome.copy(mag.position);
   gun.add(mag);
+  if (flash) gun.add(flash);
+  if (flashLight) gun.add(flashLight);
+  root.add(gun);
+  vmSetTeam(lastTeam);
+}
+
+/**
+ * 自分の見た目（人と銃）を知らせる。変わったときだけ、銃と手を組み直す。
+ * 知らない名前は既定にする。?svg の簡易描画では何もしない（箱の銃のまま）
+ */
+export function vmSetLook(body, kind) {
+  if (!root || plain) return;
+  const b = URL_BODY || (BODY_STYLES[body] ? body : LOOK_DEFAULT.body);
+  const k = URL_GUN || (RIFLE_KINDS[kind] ? kind : LOOK_DEFAULT.gun);
+  const key = b + '|' + k;
+  if (key === lookKey) return;
+  lookKey = key;
+  mountGun(b, k);
+}
+
+export function initViewmodel(gfx) {
+  tx = fxTextures();
+  plain = !!gfx.svg;
+  root = new THREE.Group();
 
   // 銃口の光: 正面の星形（毎発ちがう形）と、前へ伸びる炎（2枚を十字に）
   const fm = (map) => new THREE.MeshBasicMaterial({
@@ -221,11 +256,9 @@ export function initViewmodel(gfx) {
   flash.add(flashGlow, flashStar, flashT1, flashT2);
   flash.position.set(0, BARREL_Y, MUZZLE_Z);
   flash.visible = false;
-  gun.add(flash);
   // 撃った瞬間に、銃と腕を照らす光（置いたままにして強さだけ変える）
   flashLight = new THREE.PointLight(FLASH_LIGHT_COLOR, 0, FLASH_LIGHT_DISTANCE, 2);
   flashLight.position.set(0.02, 0.1, MUZZLE_Z + 0.22);
-  gun.add(flashLight);
 
   // 連射のあとに銃口から上がる煙
   for (let i = 0; i < SMOKE_MAX; i++) {
@@ -236,7 +269,8 @@ export function initViewmodel(gfx) {
     smokes.push({ sprite, mat, life: 0, vx: 0, vy: 0 });
   }
 
-  root.add(gun);
+  // 銃と手。ふつうは既定の見た目で組んでおき、自分の見た目が分かったら vmSetLook で組み直す
+  if (plain) mountGun(null, null); else vmSetLook(null, null);
   root.visible = false;
   gfx.vmScene.add(root);
 }
@@ -267,6 +301,7 @@ export function vmReset() {
 
 /** 腕（袖）の色をチームの色にする */
 export function vmSetTeam(team) {
+  lastTeam = team;
   if (!armMat) return;
   if (bodyStyle) clothColor(bodyStyle, team, armMat.color);
   else armMat.color.setHex(teamColor(team)).multiplyScalar(SLEEVE_SHADE);

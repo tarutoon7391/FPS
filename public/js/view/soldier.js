@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Kit, rbox, cyl, ball, loft } from './geomkit.js';
 import { teamColor } from './colors.js';
+import { LOOK_BODY } from '../../../shared/constants.js';
 
 // ---- 見た目だけの数値
 /**
@@ -11,17 +12,17 @@ import { teamColor } from './colors.js';
  *   gear / gear2: ベスト・ポーチ・ヘルメットの色   boot / glove: くつと手袋   face: 顔を出すか（false なら目出し帽）
  */
 export const BODY_STYLES = {
-  field: {
+  [LOOK_BODY.FIELD]: {
     label: '迷彩の戦闘服（チームの色は腕章と帯）',
     cloth: { team: 0.12, base: 0x7c7d68, gain: 0.86 }, gear: 0x857354, gear2: 0x66583f, helmet: 0x77684c,
     boot: 0x54422f, glove: 0x39342b, face: true, accentGain: 1.0,
   },
-  black: {
+  [LOOK_BODY.BLACK]: {
     label: '黒い特殊部隊（チームの色は腕章と帯だけ）',
     cloth: { team: 0.0, base: 0x40444c, gain: 1.0 }, gear: 0x2b2e34, gear2: 0x383c43, helmet: 0x30333a,
     boot: 0x1d1e21, glove: 0x222428, face: false, accentGain: 1.15,
   },
-  team: {
+  [LOOK_BODY.TEAM]: {
     label: 'チームの色の戦闘服（見分けやすい）',
     cloth: { team: 0.80, base: 0x565a60, gain: 0.8 }, gear: 0x343840, gear2: 0x42474f, helmet: null,
     boot: 0x1a1b1e, glove: 0x212327, face: true, accentGain: 1.0,
@@ -33,7 +34,7 @@ const SHADOW_R = 0.55, SHADOW_OPACITY = 0.42;       // 足もとの影（丸い�
 const CAMO_SIZE = 128, CAMO_REPEAT = [3, 2];
 const gray = (v) => new THREE.Color(v, v, v).getHex();
 
-/** URL の ?body=名前 を読む。無い・知らない名前なら null（今までの箱の人） */
+/** URL の ?body=名前 を読む（確認用: 全員をその見た目で描く）。無い・知らない名前なら null */
 export function bodyStyleFromUrl() {
   if (typeof location === 'undefined') return null;
   const m = /[?&]body=([a-z0-9_-]+)/i.exec(location.search || '');

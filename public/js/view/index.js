@@ -12,7 +12,7 @@ import { updateSky } from './sky.js';
 import { input, initInput } from './input.js';
 import { buildMapMesh } from './mapMesh.js';
 import { initAvatars, updateAvatars, flashAvatar, getMuzzleWorld, kickAvatar } from './avatars.js';
-import { initViewmodel, updateViewmodel, vmFire, vmReloadStart, vmReloadEnd, vmReset, vmSetTeam, vmMuzzle, vmEjectPort } from './viewmodel.js';
+import { initViewmodel, updateViewmodel, vmFire, vmReloadStart, vmReloadEnd, vmReset, vmSetTeam, vmSetLook, vmMuzzle, vmEjectPort } from './viewmodel.js';
 import { initFx, updateFx, clearFx, addTracer, addSparks, addFlash, addLight, addImpact, addHitFx, addShell } from './fx.js';
 import { initAudio, sfx } from './audio.js';
 import { teamColor } from './colors.js';
@@ -327,7 +327,7 @@ export function render(dt) {
   updateFx(dt);
   updateSky(dt);
   const me = state.me;
-  if (inGame && state.you) vmSetTeam(state.you.team);
+  if (inGame && state.you) { vmSetLook(state.you.body, state.you.gun); vmSetTeam(state.you.team); }
   updateViewmodel(dt, {
     visible: inGame && !me.dead,
     adsF, sprintF,

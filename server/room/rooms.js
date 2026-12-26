@@ -1,5 +1,5 @@
 // 部屋の管理（docs/02_仕様書.md §1.1・§1.2・§5.2）。部屋と試合はメモリに持つ。
-import { EV, ERR, PHASE } from '../../shared/constants.js';
+import { EV, ERR, PHASE, LOOK_DEFAULT } from '../../shared/constants.js';
 import { getMap, DEFAULT_MAP_ID } from '../../shared/maps/index.js';
 import { fail } from '../io.js';
 import { pickTeam, teamHasRoom, countTeams } from './teams.js';
@@ -13,7 +13,7 @@ class Room {
     this.botSeq = 0;            // CPU につける番号
     this.phase = PHASE.LOBBY;
     this.hostId = null;
-    this.members = new Map();   // id → { id, slot, name, team, order, bot? }。人は socketId、CPU は 'bot:番号'
+    this.members = new Map();   // id → { id, slot, name, team, body, gun, order, bot? }。人は socketId、CPU は 'bot:番号'。body・gun は見た目
     this.score = [0, 0];
     this.game = null;           // playing の間だけ Game
     this.match = null;
@@ -51,8 +51,8 @@ class Room {
     return {
       code: this.code, phase: this.phase, hostId: this.hostId,
       members: this.sortedMembers().map((m) => (m.bot
-        ? { id: m.id, slot: m.slot, name: m.name, team: m.team, bot: true }
-        : { id: m.id, slot: m.slot, name: m.name, team: m.team })),
+        ? { id: m.id, slot: m.slot, name: m.name, team: m.team, body: m.body, gun: m.gun, bot: true }
+        : { id: m.id, slot: m.slot, name: m.name, team: m.team, body: m.body, gun: m.gun })),
       score: [this.score[0], this.score[1]],
       teamSize: this.teamSize, fillBots: this.fillBots,
     };
@@ -84,13 +84,13 @@ export function createRoomManager({ io, cfg, createGame, map }) {
     for (const m of room.members.values()) if (!m.bot) io.to(m.id).emit(EV.ROOM_STATE, st);
   }
 
-  function addMember(room, socketId, name) {
+  function addMember(room, socketId, name, look = LOOK_DEFAULT) {
     const team = pickTeam(room.members.values());   // 人の少ないほう（CPU は数えない）
     // 試合中でそのチームが CPU で埋まっていたら、CPU を1体外して席を空ける
     if (room.phase === PHASE.PLAYING && room.game) makeRoomForHuman(room, team);
     const mem = {
       id: socketId, slot: room.freeSlot(cfg.room.maxMembers), name,
-      team, order: order++,
+      team, body: look.body, gun: look.gun, order: order++,
     };
     room.members.set(socketId, mem);
     bySocket.set(socketId, room);
@@ -102,11 +102,11 @@ export function createRoomManager({ io, cfg, createGame, map }) {
 
   const rooms = {
     /** `room:create` */
-    create(socketId, name) {
+    create(socketId, name, look) {
       if (bySocket.has(socketId)) return fail(ERR.ALREADY_IN_ROOM);
       const room = new Room(newCode(), cfg.room.teamMax);
       byCode.set(room.code, room);
-      const mem = addMember(room, socketId, name);
+      const mem = addMember(room, socketId, name, look);
       return joined(room, mem);
     },
 
@@ -114,13 +114,13 @@ export function createRoomManager({ io, cfg, createGame, map }) {
      * `room:join`。reply を渡すと、返事（ack）→ `room:state` → （試合中なら）`match:start` の順で届くように、
      * 返事を先に送る
      */
-    join(socketId, code, name, reply) {
+    join(socketId, code, name, reply, look) {
       const answer = (res) => { if (reply) reply(res); return res; };
       if (bySocket.has(socketId)) return answer(fail(ERR.ALREADY_IN_ROOM));
       const room = byCode.get(code);
       if (!room) return answer(fail(ERR.ROOM_NOT_FOUND));
       if (room.humanCount() >= room.teamSize * 2) return answer(fail(ERR.ROOM_FULL));
-      const mem = addMember(room, socketId, name);
+      const mem = addMember(room, socketId, name, look);
       const res = answer(joined(room, mem));
       broadcastState(room);
       // 試合の途中なら、すぐ出撃する
@@ -164,6 +164,18 @@ export function createRoomManager({ io, cfg, createGame, map }) {
       if (mem.team === team) return { ok: true };
       if (!teamHasRoom(room.members.values(), team, room.teamSize)) return fail(ERR.TEAM_FULL);
       mem.team = team;
+      broadcastState(room);
+      return { ok: true };
+    },
+
+    /** `room:look`。自分の見た目（人と銃）を変える。ロビーの間だけ */
+    setLook(socketId, { body, gun }) {
+      const room = bySocket.get(socketId);
+      if (!room) return fail(ERR.NOT_IN_ROOM);
+      if (room.phase !== PHASE.LOBBY) return fail(ERR.BAD_PHASE);
+      const mem = room.members.get(socketId);
+      if (body !== undefined) mem.body = body;
+      if (gun !== undefined) mem.gun = gun;
       broadcastState(room);
       return { ok: true };
     },

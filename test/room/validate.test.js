@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cfg from '../../shared/config.js';
-import { BTN } from '../../shared/constants.js';
+import { BTN, LOOK_BODY, LOOK_GUN, LOOK_DEFAULT } from '../../shared/constants.js';
 import * as v from '../../server/util/validate.js';
 import { createRateLimiter } from '../../server/util/rateLimit.js';
 
@@ -14,7 +14,7 @@ test('名前: 12文字まで、制御文字と < > を取る、空なら「名�
   assert.equal(v.name('   ', cfg), '名無し');
   assert.equal(v.name(undefined, cfg), '名無し');
   assert.equal(v.name(123, cfg), null);
-  assert.deepEqual(v.createPayload({ name: 'a' }, cfg), { name: 'a' });
+  assert.deepEqual(v.createPayload({ name: 'a' }, cfg), { name: 'a', look: LOOK_DEFAULT });
   assert.equal(v.createPayload(null, cfg), null);
   assert.equal(v.createPayload('x', cfg), null);
 });
@@ -24,7 +24,7 @@ test('ルームコードとチーム', () => {
   assert.equal(v.code('ABC', cfg), null);
   assert.equal(v.code('ABC0', cfg), null, '0 は使わない文字');
   assert.equal(v.code(1234, cfg), null);
-  assert.deepEqual(v.joinPayload({ code: 'wxyz', name: 'n' }, cfg), { code: 'WXYZ', name: 'n' });
+  assert.deepEqual(v.joinPayload({ code: 'wxyz', name: 'n' }, cfg), { code: 'WXYZ', name: 'n', look: LOOK_DEFAULT });
   assert.equal(v.joinPayload({ name: 'n' }, cfg), null);
   assert.deepEqual(v.teamPayload({ team: 'B' }), { team: 'B' });
   assert.equal(v.teamPayload({ team: 'C' }), null);
@@ -64,4 +64,21 @@ test('回数の上限: 1秒に max まで。次の1秒でまた通る', () => {
   t = 1000;
   assert.equal(lim.allow('a'), true);
   assert.equal(lim.shouldWarn('a'), true);
+});
+
+test('見た目: 決まった名前だけ受け取る。無ければ既定、知らない名前は弾く', () => {
+  const look = { body: LOOK_BODY.BLACK, gun: LOOK_GUN.WOOD };
+  assert.deepEqual(v.createPayload({ name: 'a', look }, cfg), { name: 'a', look });
+  assert.deepEqual(v.joinPayload({ code: 'WXYZ', name: 'n', look: { gun: LOOK_GUN.TAN } }, cfg),
+    { code: 'WXYZ', name: 'n', look: { body: LOOK_DEFAULT.body, gun: LOOK_GUN.TAN } }, '片方だけなら、もう片方は既定');
+  assert.equal(v.createPayload({ name: 'a', look: { body: 'gold' } }, cfg), null);
+  assert.equal(v.createPayload({ name: 'a', look: 'black' }, cfg), null);
+  assert.equal(v.joinPayload({ code: 'WXYZ', name: 'n', look: { gun: 7 } }, cfg), null);
+  // room:look は、書いてあるものだけ
+  assert.deepEqual(v.lookPayload({ body: LOOK_BODY.TEAM }), { body: LOOK_BODY.TEAM });
+  assert.deepEqual(v.lookPayload(look), look);
+  assert.equal(v.lookPayload({}), null);
+  assert.equal(v.lookPayload(null), null);
+  assert.equal(v.lookPayload({ body: '<script>' }), null);
+  assert.equal(v.lookPayload({ gun: LOOK_GUN.TAN, body: 'x' }), null);
 });
