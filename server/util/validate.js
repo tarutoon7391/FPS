@@ -1,9 +1,9 @@
 // ブラウザから届いた値の、型と範囲の確認（docs/02_仕様書.md §3.1・§3.3）。
 // どれも「使える形に直したもの」か、だめなら null を返す。
-import { TEAM } from '../../shared/constants.js';
+import { BTN, TEAM } from '../../shared/constants.js';
 
 const YAW_LIMIT = 1000;       // 向きの受け取り範囲（ブラウザは ±π に収めて送る）
-const BUTTONS_MAX = 31;       // BTN の和の最大
+const BUTTONS_MAX = Object.values(BTN).reduce((a, b) => a | b, 0);   // BTN の和の最大（ボタンを足しても、ここは直さなくてよい）
 const MOVE_MAX = 127;
 const SEQ_MAX = 2 ** 31;
 

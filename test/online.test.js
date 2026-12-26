@@ -76,6 +76,7 @@ function client(name) {
           buttons = BTN.FIRE | BTN.ADS;
         }
       }
+      if (c.crouch) buttons |= BTN.CROUCH;
       c.seq += 1;
       socket.emit(EV.GAME_INPUT, { i: [[c.seq, 0, 0, Math.round(yaw * 1e4) / 1e4, Math.round(pitch * 1e4) / 1e4, buttons, s ? s.t : 0]] });
     }, 1000 / 60);
@@ -146,6 +147,11 @@ test('入室 → 開始 → 撃ち合い → 決着 → ロビー', async () => 
   assert.ok(s.a > 0, '入力が処理されている');
   // 開始のとき、全員ぶんの spawn が届く
   assert.deepEqual(c4.events.filter((e) => e.k === GEV.SPAWN).slice(0, 4).map((e) => e.slot).sort(), [0, 1, 2, 3]);
+  // しゃがみのボタンは、通信を通っても受け取られる（自分の duck が 1 になり、ほかの人にはフラグで届く）
+  c1.crouch = true;
+  await waitFor(() => c1.lastSnap.me[14] === 1 && (c2.lastSnap.o.find((o) => o[0] === 0)[6] & FLAG.CROUCH) !== 0, 2000, 'しゃがみが届く');
+  assert.deepEqual(c1.errors, [], 'しゃがみの入力で error が返らない');
+  c1.crouch = false;
   // おかしな game:input は捨てて error を返す
   c3.socket.emit(EV.GAME_INPUT, { i: [[1, 0, 0, 'x', 0, 0, 0]] });
   c3.socket.emit(EV.GAME_INPUT, { i: 'nope' });

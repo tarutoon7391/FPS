@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cfg from '../../shared/config.js';
+import { BTN } from '../../shared/constants.js';
 import * as v from '../../server/util/validate.js';
 import { createRateLimiter } from '../../server/util/rateLimit.js';
 
@@ -32,13 +33,16 @@ test('ルームコードとチーム', () => {
 });
 
 test('入力: 型と範囲を確かめ、pitch は切る', () => {
-  const ok = [1, 127, -127, 3.1, 0.2, 31, 100.5];
+  const all = Object.values(BTN).reduce((a, b) => a | b, 0);
+  const ok = [1, 127, -127, 3.1, 0.2, all, 100.5];
   assert.deepEqual(v.input(ok, cfg), ok);
+  // BTN にあるボタンは、どれも受け取る（しゃがみを足したときに、ここで弾いてしまっていた）
+  for (const b of Object.values(BTN)) assert.ok(v.input([1, 0, 0, 0, 0, b, 0], cfg), `ボタン ${b}`);
   assert.deepEqual(v.input([1, 0, 0, 0, 9, 0, 0], cfg), [1, 0, 0, 0, cfg.player.pitchLimit, 0, 0]);
   assert.deepEqual(v.input([1, 0, 0, 0, -9, 0, 0], cfg)[4], -cfg.player.pitchLimit);
   const bad = [
     [0, 0, 0, 0, 0, 0, 0], [1.5, 0, 0, 0, 0, 0, 0], [1, 128, 0, 0, 0, 0, 0], [1, 0, 0.5, 0, 0, 0, 0],
-    [1, 0, 0, 1001, 0, 0, 0], [1, 0, 0, NaN, 0, 0, 0], [1, 0, 0, 0, Infinity, 0, 0], [1, 0, 0, 0, 0, 32, 0],
+    [1, 0, 0, 1001, 0, 0, 0], [1, 0, 0, NaN, 0, 0, 0], [1, 0, 0, 0, Infinity, 0, 0], [1, 0, 0, 0, 0, all + 1, 0],
     [1, 0, 0, 0, 0, -1, 0], [1, 0, 0, 0, 0, 0, NaN], [1, 0, 0, 0, 0, 0, '5'], [1, 0, 0, 0, 0, 0], 'x', null,
   ];
   for (const b of bad) assert.equal(v.input(b, cfg), null, JSON.stringify(b));
