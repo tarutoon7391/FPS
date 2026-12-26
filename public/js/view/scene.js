@@ -1,7 +1,9 @@
 // レンダラー・カメラ・光（Three.js r171）。
 import * as THREE from 'three';
+import { applySky, skyNameFromUrl } from './sky.js';
 
 // ---- 見た目だけの数値
+// 空・光・霧の色は、ふつうは sky.js が空に合わせて上書きする。ここの値は ?sky=flat と ?svg のときに使う
 const SKY_COLOR = 0x9fc4e8;
 const FOG_NEAR = 70, FOG_FAR = 190;
 const HEMI_SKY = 0xe6efff, HEMI_GROUND = 0x6f675c, HEMI_INTENSITY = 1.9;
@@ -15,6 +17,7 @@ const VM_FOV = 55;                        // 銃（ビューモデル）用の�
 export const gfx = {
   ok: false, canvas: null, renderer: null,
   scene: null, camera: null,          // 世界
+  lights: null,                       // { hemi, sun, vmHemi, vmSun }（空に合わせて色を変える）
   vmScene: null, vmCamera: null,      // 自分の銃（上から重ねて描く）
 };
 
@@ -47,20 +50,26 @@ export function initScene() {
   gfx.camera = new THREE.PerspectiveCamera(FOV_BASE, 1, 0.08, 400);
   gfx.camera.rotation.order = 'YXZ';
 
-  gfx.scene.add(new THREE.HemisphereLight(HEMI_SKY, HEMI_GROUND, HEMI_INTENSITY));
+  const hemi = new THREE.HemisphereLight(HEMI_SKY, HEMI_GROUND, HEMI_INTENSITY);
+  gfx.scene.add(hemi);
   const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY);
   sun.position.set(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]);
   gfx.scene.add(sun);
 
   gfx.vmScene = new THREE.Scene();
   gfx.vmCamera = new THREE.PerspectiveCamera(VM_FOV, 1, 0.01, 10);
-  gfx.vmScene.add(new THREE.HemisphereLight(HEMI_SKY, HEMI_GROUND, HEMI_INTENSITY));
+  const vmHemi = new THREE.HemisphereLight(HEMI_SKY, HEMI_GROUND, HEMI_INTENSITY);
+  gfx.vmScene.add(vmHemi);
   const vmSun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY * 0.8);
   vmSun.position.set(-1, 2, 1.5);
   gfx.vmScene.add(vmSun);
+  gfx.lights = { hemi, sun, vmHemi, vmSun };
 
   if (!gfx.renderer) return;
   gfx.ok = true;
+  // 空（既定は快晴）。シェーダーが動かない環境では、空の色に合わせた単色の背景が見える
+  const skyName = skyNameFromUrl();
+  if (skyName) applySky(gfx, skyName);
   resize();
   window.addEventListener('resize', resize);
 }

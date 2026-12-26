@@ -8,6 +8,7 @@ import { eyeHeightOf, crouchDrop } from '../../../shared/sim.js';
 import { getMap, DEFAULT_MAP_ID } from '../../../shared/maps/index.js';
 import { state, bus } from '../state.js';
 import { gfx, initScene, initSvgFallback, SVG_WANTED, FOV_BASE } from './scene.js';
+import { updateSky } from './sky.js';
 import { input, initInput } from './input.js';
 import { buildMapMesh } from './mapMesh.js';
 import { initAvatars, updateAvatars, flashAvatar, getMuzzleWorld, kickAvatar } from './avatars.js';
@@ -324,6 +325,7 @@ export function render(dt) {
 
   updateAvatars(dt);
   updateFx(dt);
+  updateSky(dt);
   const me = state.me;
   if (inGame && state.you) vmSetTeam(state.you.team);
   updateViewmodel(dt, {
