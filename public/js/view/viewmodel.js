@@ -4,17 +4,23 @@ import cfg from '../../../shared/config.js';
 import { WEAPON_ID } from '../../../shared/constants.js';
 import { teamColor } from './colors.js';
 import { fxTextures } from './fxTextures.js';
+import { Kit, rbox, tube } from './geomkit.js';
+import { buildRifle, rifleMaterials, rifleKindFromUrl, MAG_POS, MAG_ROT_X } from './rifle.js';
+import { bodyStyleFromUrl, clothColor, camoTexture, BODY_STYLES } from './soldier.js';
 
 // ---- 見た目だけの数値
 const SIGHT_Y = 0.075;                     // 照準の線の高さ（銃の中心から）。ADS ではこの線が画面の中央に来る
 const HIP_POS = [0.165, -0.205, -0.52];    // 腰だめの位置（カメラから見て）。画面の右下 1/4 くらいに収まる
 const HIP_ROT = [0.02, 0.07, 0];           // 腰だめでは、銃口を少し画面の中央へ向ける
-const ADS_POS = [0, -SIGHT_Y, -0.48];      // ADS の位置（前後の照準が画面の中央で重なる）
+const ADS_POS = [0, -SIGHT_Y, -0.48];      // ADS の位置（前後の照準が画面の中央で重なる）。リアル寄りの銃では、銃ごとの値で上書きする
 const SPRINT_POS = [0.05, -0.05, 0.05];    // ダッシュ中に足すずれ
 const SPRINT_ROT = [-0.35, 0.55, 0.12];
 const CROUCH_POS = [-0.012, 0.012, 0.02];  // しゃがんでいる間に足すずれ（少し引きつけて、傾ける）
 const CROUCH_ROLL = 0.07;
 const COLOR_BODY = 0x2b2f36, COLOR_DARK = 0x15181d, COLOR_ACCENT = 0x596170, COLOR_GLOVE = 0x24272c;
+// リアル寄りの手（?gun= のとき）
+const GLOVE_PALM_DEFAULT = 0x2a2c30, GLOVE_FINGER_DEFAULT = 0x1e2024, GLOVE_GUARD = 0x4a4d53, CUFF_SHADE = 0.55;
+const LENS_COLOR = 0x9fd0e8, LENS_OPACITY = 0.14, DOT_COLOR = 0xff3020;
 const SLEEVE_SHADE = 0.62;                 // 袖は、チームの色を少し暗くした色（まぶしくならないように）
 const KICK_IMPULSE = 2.0;                  // 撃ったときに後ろへ跳ねる強さ
 const KICK_STIFF = 240, KICK_DAMP = 24;    // 跳ねを戻すバネ
@@ -44,6 +50,8 @@ const SMOKE_COLOR = 0xd9d9d9;
 const RELOAD_SEC = cfg.weapons[WEAPON_ID].reloadTicks / cfg.net.tickRate;
 
 let root = null, gun = null, mag = null, armMat = null;
+let adsPos = ADS_POS;         // ADS の位置（銃ごと）
+let bodyStyle = null;         // リアル寄りの人の種類（?body=名前）。そでと手袋の色をそれに合わせる
 let flash = null, flashStar = null, flashGlow = null, flashT1 = null, flashT2 = null, flashLight = null, flashScale = 1, tx = null;
 let kick = 0, kickV = 0;
 let bob = 0;
@@ -106,22 +114,93 @@ function buildHands(glove) {
   return h;
 }
 
+/** リアル寄りの手と前腕。→ { glove, sleeve }（どちらも頂点ごとに色。sleeve はチームの色の材質で描く） */
+function buildRealHands() {
+  const g = new Kit(), sl = new Kit();
+  const st = bodyStyle ? BODY_STYLES[bodyStyle] : null;
+  const GLOVE_PALM = st ? st.glove : GLOVE_PALM_DEFAULT, GLOVE_FINGER = st ? new THREE.Color(st.glove).multiplyScalar(0.8).getHex() : GLOVE_FINGER_DEFAULT;
+  // 左手（ハンドガードを下から包む）: てのひら、巻きつく指、親指、こぶしの当て
+  g.add(rbox(0.07, 0.026, 0.098, 0.011), { p: [-0.003, -0.030, -0.29], c: GLOVE_PALM });
+  for (let i = 0; i < 4; i++) {
+    const z = -0.326 + i * 0.0238;
+    g.add(rbox(0.016, 0.044, 0.021, 0.007), { p: [0.037, -0.012, z], r: [0, 0, 0.22], c: GLOVE_FINGER });
+    g.add(rbox(0.015, 0.03, 0.020, 0.0065), { p: [0.030, 0.024, z], r: [0, 0, 0.95], c: GLOVE_FINGER });
+  }
+  g.add(rbox(0.012, 0.018, 0.088, 0.005), { p: [0.046, -0.024, -0.29], c: GLOVE_GUARD });
+  g.add(rbox(0.018, 0.034, 0.026, 0.008), { p: [-0.038, -0.014, -0.268], r: [0, 0, -0.3], c: GLOVE_FINGER });
+  g.add(rbox(0.016, 0.018, 0.056, 0.007), { p: [-0.034, 0.006, -0.292], r: [0, 0.08, -0.5], c: GLOVE_FINGER });
+  g.add(rbox(0.066, 0.034, 0.05, 0.014), { p: [-0.012, -0.05, -0.248], r: [0.5, -0.3, 0], c: GLOVE_PALM });
+  // 右手（握りをにぎる）: こぶし、左側に回りこむ指先、親指、引き金の指、手の甲
+  g.add(rbox(0.05, 0.078, 0.062, 0.015), { p: [0.001, -0.094, 0.124], r: [0.3, 0, 0], c: GLOVE_PALM });
+  for (let i = 0; i < 3; i++) g.add(rbox(0.014, 0.017, 0.036, 0.006), { p: [-0.022, -0.078 - i * 0.02, 0.098 + i * 0.006], r: [0.3, 0, 0], c: GLOVE_FINGER });
+  g.add(rbox(0.016, 0.018, 0.052, 0.007), { p: [-0.024, -0.052, 0.098], r: [0.12, 0, 0], c: GLOVE_FINGER });
+  g.add(rbox(0.013, 0.014, 0.056, 0.006), { p: [0.021, -0.044, 0.078], c: GLOVE_FINGER });
+  g.add(rbox(0.054, 0.05, 0.05, 0.016), { p: [0.006, -0.108, 0.158], r: [0.3, 0, 0], c: GLOVE_PALM });
+  g.add(rbox(0.04, 0.012, 0.034, 0.005), { p: [0.008, -0.079, 0.172], r: [0.3, 0, 0], c: GLOVE_GUARD });
+  // 前腕（そで）。手首が前（-z）、ひじが後ろ。そで口と手袋のバンドをつける
+  const arm = (wrist, elbow, len) => {
+    const k = new Kit();
+    k.add(tube(wrist, elbow, len, 12), { p: [0, 0, 0], c: 0xffffff });
+    k.add(tube(wrist + 0.004, wrist + 0.005, 0.03, 12), { p: [0, 0, -len / 2 + 0.03], c: new THREE.Color(CUFF_SHADE, CUFF_SHADE, CUFF_SHADE).getHex() });
+    return k.build();
+  };
+  sl.add(arm(0.03, 0.044, 0.26), { p: [-0.056, -0.135, -0.195], r: [0.62, -0.36, 0] });
+  sl.add(arm(0.033, 0.048, 0.32), { p: [0.05, -0.178, 0.285], r: [-0.5, 0.2, 0] });
+  g.add(tube(0.034, 0.034, 0.022, 12), { p: [-0.026, -0.078, -0.262], r: [0.62, -0.36, 0], c: GLOVE_FINGER });
+  g.add(tube(0.037, 0.037, 0.024, 12), { p: [0.022, -0.118, 0.172], r: [-0.5, 0.2, 0], c: GLOVE_FINGER });
+  return { glove: g.build(), sleeve: sl.build() };
+}
+
+/** リアル寄りの銃（rifle.js）と手を組む。→ 銃の Group。mag・magHome・adsPos も決める */
+function buildRealGun(kind) {
+  const r = buildRifle(kind), mats = rifleMaterials(r.wood);
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(r.metal, mats.metal), new THREE.Mesh(r.furn, mats.furn));
+  mag = new THREE.Mesh(r.mag, r.wood ? mats.metal : mats.furn);
+  mag.position.set(MAG_POS[0], MAG_POS[1], MAG_POS[2]);
+  mag.rotation.x = MAG_ROT_X;
+  if (r.lens) {
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(r.lens.w, r.lens.h),
+      new THREE.MeshBasicMaterial({ color: LENS_COLOR, transparent: true, opacity: LENS_OPACITY, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    lens.position.set(r.lens.pos[0], r.lens.pos[1], r.lens.pos[2]);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(r.dot.r, 14),
+      new THREE.MeshBasicMaterial({ color: DOT_COLOR, toneMapped: false, depthWrite: false, fog: false }));
+    dot.position.set(r.dot.pos[0], r.dot.pos[1], r.dot.pos[2]);
+    dot.renderOrder = 2;
+    g.add(lens, dot);
+  }
+  const hands = buildRealHands();
+  const gloveMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  g.add(new THREE.Mesh(hands.glove, gloveMat), new THREE.Mesh(hands.sleeve, armMat));
+  adsPos = [0, -r.sightY, r.adsZ];
+  return g;
+}
+
 export function initViewmodel(gfx) {
   const body = new THREE.MeshLambertMaterial({ color: COLOR_BODY });
   const dark = new THREE.MeshLambertMaterial({ color: COLOR_DARK });
   const accent = new THREE.MeshLambertMaterial({ color: COLOR_ACCENT });
   const glove = new THREE.MeshLambertMaterial({ color: COLOR_GLOVE });
-  armMat = new THREE.MeshLambertMaterial({ color: teamColor(null) });
-  armMat.color.multiplyScalar(SLEEVE_SHADE);
+  bodyStyle = gfx.svg ? null : bodyStyleFromUrl();
+  // リアル寄りの銃（?gun=名前）。?body= だけのときはカービン。どちらも無ければ箱の銃
+  const kind = gfx.svg ? null : (rifleKindFromUrl() || (bodyStyle ? 'carbine' : null));
+  armMat = kind
+    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, map: bodyStyle ? camoTexture() : null })
+    : new THREE.MeshLambertMaterial();
+  vmSetTeam(null);
   tx = fxTextures();
   plain = !!gfx.svg;
 
   root = new THREE.Group();
-  gun = buildGun(body, dark, accent);
-  mag = box(0.036, 0.14, 0.06, accent, 0, -0.105, -0.05, 0.12);   // マガジン
+  if (kind) {
+    gun = buildRealGun(kind);
+  } else {
+    gun = buildGun(body, dark, accent);
+    mag = box(0.036, 0.14, 0.06, accent, 0, -0.105, -0.05, 0.12);   // マガジン
+    gun.add(buildHands(glove));
+  }
   magHome.copy(mag.position);
   gun.add(mag);
-  gun.add(buildHands(glove));
 
   // 銃口の光: 正面の星形（毎発ちがう形）と、前へ伸びる炎（2枚を十字に）
   const fm = (map) => new THREE.MeshBasicMaterial({
@@ -187,7 +266,11 @@ export function vmReset() {
 }
 
 /** 腕（袖）の色をチームの色にする */
-export function vmSetTeam(team) { if (armMat) armMat.color.setHex(teamColor(team)).multiplyScalar(SLEEVE_SHADE); }
+export function vmSetTeam(team) {
+  if (!armMat) return;
+  if (bodyStyle) clothColor(bodyStyle, team, armMat.color);
+  else armMat.color.setHex(teamColor(team)).multiplyScalar(SLEEVE_SHADE);
+}
 
 /** 銃口の位置（銃のカメラから見た座標）を out に入れる。まだ無ければ false */
 export function vmMuzzle(out) {
@@ -267,9 +350,9 @@ export function updateViewmodel(dt, o) {
   const cr = (o.duck || 0) * hip;                                   // しゃがみの持ち方は、腰だめのときだけ
 
   root.position.set(
-    lerp(HIP_POS[0], ADS_POS[0], a) + bx + SPRINT_POS[0] * sF + CROUCH_POS[0] * cr,
-    lerp(HIP_POS[1], ADS_POS[1], a) + by + SPRINT_POS[1] * sF - RELOAD_DROP * rl + CROUCH_POS[1] * cr,
-    lerp(HIP_POS[2], ADS_POS[2], a) + kick * 0.05 + SPRINT_POS[2] * sF + CROUCH_POS[2] * cr,
+    lerp(HIP_POS[0], adsPos[0], a) + bx + SPRINT_POS[0] * sF + CROUCH_POS[0] * cr,
+    lerp(HIP_POS[1], adsPos[1], a) + by + SPRINT_POS[1] * sF - RELOAD_DROP * rl + CROUCH_POS[1] * cr,
+    lerp(HIP_POS[2], adsPos[2], a) + kick * 0.05 + SPRINT_POS[2] * sF + CROUCH_POS[2] * cr,
   );
   root.rotation.set(
     HIP_ROT[0] * hip + kick * KICK_PITCH * 0.05 * (1 - a * 0.6) + SPRINT_ROT[0] * sF + RELOAD_PITCH * rl,
