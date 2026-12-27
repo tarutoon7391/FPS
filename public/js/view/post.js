@@ -46,11 +46,21 @@ export const POST_STYLES = {
   },
 };
 
-/** URL の ?post=名前（確認用）。無ければ null（仕上げ無し。今までどおり画面へじかに描く） */
-export function postStyleFromUrl() {
-  if (typeof location === 'undefined') return null;
+/** いつも使う仕上げ */
+export const POST_DEFAULT = 'dry';
+/** URL でこう書くと、仕上げを使わない（今までどおり画面へじかに描く。重いときの逃げ道） */
+const POST_OFF = 'off';
+
+/**
+ * 使う仕上げの名前。ふだんは POST_DEFAULT。
+ * URL の ?post=名前 で自分の画面だけ切りかえられる（?post=off なら null = 仕上げ無し）
+ */
+export function postStyleName() {
+  if (typeof location === 'undefined') return POST_DEFAULT;
   const m = /[?&]post=([a-z]+)/.exec(location.search || '');
-  return m && POST_STYLES[m[1]] ? m[1] : null;
+  if (!m) return POST_DEFAULT;
+  if (m[1] === POST_OFF) return null;
+  return POST_STYLES[m[1]] ? m[1] : POST_DEFAULT;
 }
 
 const VERT = /* glsl */`
@@ -162,7 +172,7 @@ const FRAG_FINAL = /* glsl */`
   }
 `;
 
-let post = null;      // { style, scene, levels, quad, mats, size, time } か null
+let post = null;      // { style, scene, levels, quad, mats, size, time, cam, fog, checked } か null
 
 const makeTarget = (w, h, type, o = {}) => new THREE.WebGLRenderTarget(w, h, {
   type, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -215,7 +225,7 @@ export function initPost(gfx, name) {
   };
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mats.final);
   quad.frustumCulled = false;
-  post = { style, scene, levels, quad, mats, size, time: 0, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fog: null };
+  post = { style, scene, levels, quad, mats, size, time: 0, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fog: null, checked: false };
   const fog = gfx.scene && gfx.scene.fog;
   if (fog && fog.isFog) { post.fog = { fog, near: fog.near, far: fog.far }; fog.near *= FOG_NEAR_SCALE; fog.far *= FOG_FAR_SCALE; }
   return true;
@@ -234,9 +244,28 @@ function fit(r) {
 /** 1フレームの描き始め。仕上げを使うなら、描き先を絵に切りかえて true を返す（このあと世界と銃を、いつもどおり描く） */
 export function beginPost(gfx) {
   if (!post) return false;
-  fit(gfx.renderer);
-  gfx.renderer.setRenderTarget(post.scene);
+  const r = gfx.renderer;
+  fit(r);
+  r.setRenderTarget(post.scene);
+  if (!post.checked) {
+    // 最初の1回だけ: この環境で、絵に描けるかを確かめる。だめなら片づけて、今までどおり画面へじかに描く
+    const gl = r.getContext();
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      r.setRenderTarget(null);
+      disposePost();
+      return false;
+    }
+  }
   return true;
+}
+
+/** 仕上げのシェーダーのどれかが、この環境で動かなかったか（three が最初に使ったときに調べた結果を読む） */
+function shaderBroken(r) {
+  for (const m of Object.values(post.mats)) {
+    const program = r.properties.get(m).currentProgram;
+    if (program && program.diagnostics && program.diagnostics.runnable === false) return true;
+  }
+  return false;
 }
 
 /** 1フレームの描き終わり。描いた絵に、にじみと色味を足して画面に出す */
@@ -263,6 +292,11 @@ export function endPost(gfx, dt) {
   post.time += dt || 0;
   mats.final.uniforms.uTime.value = post.time;
   pass(mats.final, null);
+  if (!post.checked) {
+    // 最初の1回だけ: シェーダーが動かなかったら、次のフレームから画面へじかに描く
+    post.checked = true;
+    if (shaderBroken(r)) disposePost();
+  }
 }
 
 /** 片づける（今までどおり、画面へじかに描くようになる） */
