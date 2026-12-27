@@ -13,6 +13,7 @@ import { input, initInput } from './input.js';
 import { buildMapMesh } from './mapMesh.js';
 import { setupSunShadow, stageStyleFromUrl } from './stage.js';
 import { loadStage } from '../look.js';
+import { initPost, beginPost, endPost, postStyleFromUrl } from './post.js';
 import { initAvatars, updateAvatars, flashAvatar, getMuzzleWorld, kickAvatar } from './avatars.js';
 import { initViewmodel, updateViewmodel, vmFire, vmReloadStart, vmReloadEnd, vmReset, vmSetTeam, vmSetLook, vmMuzzle, vmEjectPort } from './viewmodel.js';
 import { initFx, updateFx, clearFx, addTracer, addSparks, addFlash, addLight, addImpact, addHitFx, addShell } from './fx.js';
@@ -296,6 +297,9 @@ function initWorld() {
   initAvatars(gfx);
   initViewmodel(gfx);
   initFx(gfx);
+  // 確認用: ?post=名前 で、画面全体の仕上げ（光のにじみ・色味 など）の候補をかける
+  const postName = postStyleFromUrl();
+  if (postName) initPost(gfx, postName);
   ensureMap();
 
   bus.on('screen', onScreen);
@@ -344,7 +348,9 @@ export function render(dt) {
   });
 
   const r = gfx.renderer;
+  const finishing = beginPost(gfx);      // 仕上げを使うときは、いったん絵に描く
   r.clear();
   r.render(gfx.scene, gfx.camera);
   if (inGame && !me.dead) { r.clearDepth(); r.render(gfx.vmScene, gfx.vmCamera); }
+  if (finishing) endPost(gfx, dt);
 }
